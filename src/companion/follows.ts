@@ -105,9 +105,26 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       Effect.provideService(Path.Path, path),
     );
 
-  const follows = new Map<string, Follow>(
-    (yield* loadFollows(file)).map((follow) => [followKey(follow), follow]),
+  // A saved name may since have become an alias of another stored name for the same server;
+  // the watcher files rows under the canonical name.
+  const canonicalName = (name: string) =>
+    environments.resolve(name).pipe(
+      Effect.map((environment) => environment.name),
+      Effect.orElseSucceed(() => name),
+    );
+  const loaded = yield* Effect.forEach(yield* loadFollows(file), (saved) =>
+    Effect.all({
+      follower: canonicalName(saved.follower.environment),
+      target: canonicalName(saved.target.environment),
+    }).pipe(
+      Effect.map((names): Follow => ({
+        ...saved,
+        follower: { ...saved.follower, environment: names.follower },
+        target: { ...saved.target, environment: names.target },
+      })),
+    ),
   );
+  const follows = new Map<string, Follow>(loaded.map((follow) => [followKey(follow), follow]));
   /**
    * What is known of each thread, by thread ref key: its latest row, or for a thread the shell
    * stream left out, what its projection showed.
@@ -183,12 +200,12 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   });
 
   /** Marks the delivery as begun, so an attempt cut short is checked before it repeats. */
-  const markPending = (key: string, requestId: string) =>
+  const markPending = (key: string, pending: NonNullable<Follow["pending"]>) =>
     locked(
       Effect.gen(function* () {
         const current = follows.get(key);
-        if (current !== undefined && current.pending !== requestId) {
-          follows.set(key, { ...current, pending: requestId });
+        if (current !== undefined) {
+          follows.set(key, { ...current, pending });
           yield* persist;
         }
       }),
@@ -198,17 +215,21 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     const message = yield* render(follow.target, notice);
     const environment = yield* environments.resolve(follow.follower.environment);
     const requestId = noticeRequestId(follow.follower, follow.target, notice);
-    if (follow.pending === requestId) {
-      // An earlier attempt may have arrived before a crash, a restart or a timeout. The server
-      // dedups a request id only within one MCP session, and each run mints its own.
-      const recent = (yield* environment.orchestration.getThreadBoundedSnapshot(
-        follow.follower.threadId,
-      )).projection.messages;
-      if (recent.some((candidate) => candidate.text === message)) {
+    // The server dedups a request id only within one MCP session, and each run mints its own, so
+    // an attempt cut short by a crash, a restart or a timeout is looked for in the follower.
+    // Two turns can end with the same text, so only a copy the follower lacked before counts.
+    const copies = (yield* environment.orchestration.getThreadBoundedSnapshot(
+      follow.follower.threadId,
+    )).projection.messages
+      .filter((candidate) => candidate.text === message)
+      .map((candidate) => candidate.id as string);
+    if (follow.pending?.requestId === requestId) {
+      const earlier = new Set(follow.pending.earlier);
+      if (copies.some((id) => !earlier.has(id))) {
         return "already" as const;
       }
     } else {
-      yield* markPending(followKey(follow), requestId);
+      yield* markPending(followKey(follow), { requestId, earlier: copies });
     }
     if (Option.isSome(environment.agentSender)) {
       yield* environment.agentSender.value.send({

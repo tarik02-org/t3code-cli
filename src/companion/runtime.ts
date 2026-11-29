@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,6 +13,15 @@ import { T3ConfigSelection } from "../config/selection/service.ts";
 import { BaseAppLayer, T3LocalAuthOriginLayer, T3LocalAuthTokenLayer } from "../runtime/layer.ts";
 import { type AgentSender, makeLocalAgentSender } from "./agent-sender.ts";
 import type { ConnectEnvironment } from "./environments.ts";
+
+/**
+ * The process environment without `T3CODE_URL` and `T3CODE_TOKEN`, which would otherwise win
+ * over the selected stored environment and point every connection at one server.
+ */
+const storedOnlyConfig = () => {
+  const { T3CODE_URL: _url, T3CODE_TOKEN: _token, ...rest } = process.env;
+  return ConfigProvider.layer(ConfigProvider.fromEnvRecord(rest));
+};
 
 /** The CLI's own service stack, pinned to one stored environment instead of the CLI selection. */
 export const connectStoredEnvironment = (environmentName: string) =>
@@ -24,6 +34,7 @@ export const connectStoredEnvironment = (environmentName: string) =>
     Layer.provide(CredentialCipherNode.layerNode),
     Layer.provide(KeystoreKeyringNode.layerNode),
     Layer.provide(NodeCrypto.layer),
+    Layer.provide(storedOnlyConfig()),
   ) satisfies ReturnType<ConnectEnvironment<unknown, unknown>>;
 
 export const companionDaemonPlatformLayer = (port: number) =>

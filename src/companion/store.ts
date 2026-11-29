@@ -18,8 +18,13 @@ export const Follow = Schema.Struct({
   followedAt: Schema.String,
   lastRunId: Schema.NullOr(Schema.String),
   lastRequestId: Schema.NullOr(Schema.String),
-  /** The request id of a delivery begun but not confirmed. */
-  pending: Schema.NullOr(Schema.String),
+  /**
+   * A delivery begun but not confirmed, with the follower's messages that already carried its
+   * text then: any other copy is the delivery.
+   */
+  pending: Schema.NullOr(
+    Schema.Struct({ requestId: Schema.String, earlier: Schema.Array(Schema.String) }),
+  ),
 });
 export type Follow = typeof Follow.Type;
 
