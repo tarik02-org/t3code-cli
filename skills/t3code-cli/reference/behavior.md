@@ -59,6 +59,18 @@ carries over. `thread update --worktree` refuses a thread with a live run for th
 - Progress goes to the log file it prints. A failure after the stop is sent to the thread as a
   message.
 
+## thread disconnect
+
+Drops the thread's agent session, as T3 Code's "Disconnect agent session" does: the next turn starts
+a fresh agent process, which loads MCP servers and tools anew; the history stays. Without a live
+session it does nothing.
+
+- `--continue` sends T3 Code's Resume message, `Continue where you left off.`, so the thread goes on
+  by itself on the new session.
+- On your own thread, use `--continue` and end your turn: your current run ends with its session,
+  and the queued message starts your next turn. Without `--continue` it needs `--force` and leaves
+  the thread stopped.
+
 ## transcript
 
 Loads the most recent window of the timeline; the server sizes pages. Pass the returned
