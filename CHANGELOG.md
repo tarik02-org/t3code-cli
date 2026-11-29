@@ -1,5 +1,15 @@
 # t3code-cli
 
+## 0.20.0
+
+### Minor Changes
+
+- 2f07636: add `t3cli thread disconnect [--continue]`: drops the thread's agent session like T3 Code's "Disconnect agent session", so its next turn starts a fresh agent process with reloaded MCP servers and tools; `--continue` sends T3 Code's Resume message so the thread goes on by itself, also when it disconnects itself
+
+### Patch Changes
+
+- 13a69b2: update to the latest T3 Code main and Effect 4.1.6, and bump dependencies (marked 18, marked-terminal 8, string-width 9, undici, keyring), so t3cli works against current servers
+
 ## 0.19.0
 
 ### Minor Changes
