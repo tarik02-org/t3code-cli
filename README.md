@@ -243,6 +243,57 @@ t3cli thread callback --from <id>           # Notify another thread on completio
 
 `thread disconnect` does what T3 Code's "Disconnect agent session" does: the thread's next turn starts a fresh agent process, which loads its MCP servers and tools anew, with the thread's history intact. `--continue` also sends T3 Code's Resume message, `Continue where you left off.`, so the thread goes on by itself on the new session. If a run is in flight, that run ends with its session and the message is queued behind it beforehand, so a thread can disconnect itself: `t3cli thread disconnect --continue` from inside its own turn. Without `--continue`, disconnecting the calling thread needs `--force`.
 
+### Companion: wake a thread when a thread it follows ends its turn
+
+T3 Code wakes a parent when a `delegate_task` child finishes, but not for threads started with `t3_thread_launch` or by another thread; `t3_thread_wait` blocks instead. The companion does the `delegate_task` wake for any thread. It is a small daemon with an MCP endpoint:
+
+```sh
+t3cli companion run [--port 47731] [--log-file <path>]
+```
+
+Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your agent harness. Its tools:
+
+- `follow({ callerThreadId, threadId, callerEnvironment?, environment? })`: `callerThreadId` is your own thread (`T3CODE_THREAD_ID`). The result says where the followed thread stands now; if its turn already ended or a question is open, `current` carries that notice.
+- `yield({ callerThreadId, callerEnvironment?, timeoutSeconds? })`: receive what you follow. It returns as soon as notices of followed threads are due (`notices`) or a message reaches your thread (`messages`: the user or another agent queued or steered something, with its text). After `timeoutSeconds` (default 240, at most 270, under clients' five-minute limit for a silent tool call) it returns `timedOut: true` with nothing. A new `yield` from the same thread ends the previous one empty.
+- `unfollow({ callerThreadId, threadId?, ... })`: stop following one thread, or all of them.
+- `thread_disconnect({ threadId, environment?, continue? })`: what `t3cli thread disconnect [--continue]` does, for a thread on any stored environment; a thread may call it on itself with `continue: true`.
+
+The loop: `follow`, then `yield`. If `yield` times out, end your turn. When something arrives for a thread outside `yield`, the companion queues it one static message, which starts its next turn:
+
+```text
+Companion: something arrived; call `yield` to receive it.
+```
+
+On that message, call `yield`. The wake never carries the notices, and there is one per batch: no second wake while one is unanswered. Notices come only as `yield`'s result, and each is told once, when a `yield` returns it. A notice is data, one per thread:
+
+```ts
+{
+  kind: "done" | "failed" | "interrupted" | "asks",
+  thread: { threadId, environment, environmentId, link, title },
+  runId,    // the turn that ended; null for asks
+  message,  // the turn's own answer (for asks, the latest message), cut at 4000 characters
+  error,    // for failed
+  request,  // for asks: { kind: "question", requestId, questions: [{ id, header, question, multiSelect, options }] }
+            //        or { kind: "approval", requestId, approvalKind, detail }
+  next,     // how to act on it with T3 Code's tools
+}
+```
+
+Answer a followed thread's question with `t3_pending_request { action: "respond", threadId, environmentId, requestId, answers }`, with `answers` keyed by question id: not with `t3_thread_send`, which leaves the question pending and the thread blocked. An approval only the user can grant (in T3 Code, or `t3cli thread approve`). To give a thread that is done more work, use `t3_thread_send`.
+
+A completed turn that wrote no message of its own, such as a wake the agent answered with silence, is not reported rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread is reported too.
+
+Notices are batched per follower: a notice waits 3 seconds for others, and one `yield` returns them all. While the follower is in a turn outside `yield` (or has a queued message, or waits on its own question), the wake waits for that turn to end. It also waits while the follower's last turn ended asking the user something, by a pending question or in plain words, until the user replies: a wake then would start a turn over the user's answer. A follower that only waits on its own subagents is between turns and is woken at once.
+
+How it works:
+
+- It connects to every stored t3cli environment (`t3cli env list`) and reads each server's shell stream, the one the web app reads. A turn counts as ended once the thread has no active run, no queued message and no awaited subagent for 5 seconds, so a queued follow-up does not produce a notice.
+- Follows and the last turn and request reported for each are saved in `companion-follows.json` in `%LOCALAPPDATA%\t3cli` on Windows, `$XDG_STATE_HOME/t3cli` (default `~/.local/state/t3cli`) elsewhere, or `T3CLI_COMPANION_STATE_DIR`. A turn that ended while the companion was down is reported when it starts again; one a `yield` already returned is not.
+- On an environment whose T3 home is on this machine, the wake message goes through the server's own MCP endpoint and shows as from an agent. Elsewhere it is dispatched over the websocket and shows as from the user.
+- The follower and the followed thread may live in different environments, as long as t3cli is paired with both (`environment` / `callerEnvironment` name them; the default environment otherwise). Threads are not followed automatically: call `follow` after launching or messaging one.
+
+Run it under your service manager or in a T3 Code terminal; it stops with the process.
+
 ## Action Commands
 
 Project-defined toolbar actions are exposed as `t3cli action`.
