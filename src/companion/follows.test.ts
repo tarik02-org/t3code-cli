@@ -177,11 +177,11 @@ describe("yield", () => {
       );
       yield* pass(12);
       const result = yield* Fiber.join(waiting);
-      assert.deepStrictEqual(result, {
-        notices: `DONE <t3-thread://v2/env-1/${target}>: ALPHA`,
-        messages: [],
-        timedOut: false,
-      });
+      assert.isFalse(result.timedOut);
+      assert.deepStrictEqual(
+        result.notices.map((notice) => [notice.kind, notice.thread.link, notice.message]),
+        [["done", `<t3-thread://v2/env-1/${target}>`, "ALPHA"]],
+      );
       // Told once: neither now nor later as a queued message.
       yield* pass(30);
       assert.equal(server.dispatched.length, 0);
@@ -219,7 +219,10 @@ describe("yield", () => {
       const first = yield* Effect.forkChild(follows.yield({ threadId: follower }, 60));
       yield* pass(5);
       const result = yield* Fiber.join(first);
-      assert.equal(result.notices, `DONE <t3-thread://v2/env-1/${target}>: ALPHA`);
+      assert.deepStrictEqual(
+        result.notices.map((notice) => notice.message),
+        ["ALPHA"],
+      );
       const waiting = yield* Effect.forkChild(follows.yield({ threadId: follower }, 10));
       yield* pass(11);
       assert.isTrue((yield* Fiber.join(waiting)).timedOut);
@@ -258,7 +261,7 @@ describe("yield", () => {
       const waiting = yield* Effect.forkChild(follows.yield({ threadId: follower }, 60));
       yield* pass(61);
       assert.deepStrictEqual(yield* Fiber.join(waiting), {
-        notices: null,
+        notices: [],
         messages: [],
         timedOut: true,
       });

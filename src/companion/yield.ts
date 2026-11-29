@@ -1,5 +1,7 @@
 import * as DateTime from "effect/DateTime";
 
+import type { NoticePayload } from "./turn.ts";
+
 /** How long a `yield` waits when the caller names no timeout. */
 export const defaultYieldSeconds = 240;
 /**
@@ -15,15 +17,15 @@ export interface CallerMessage {
 }
 
 export interface YieldResult {
-  /** The notices of followed threads, a block per thread, as a queued message would carry them. */
-  readonly notices: string | null;
+  /** The notices of followed threads, one per thread. */
+  readonly notices: ReadonlyArray<NoticePayload>;
   readonly messages: ReadonlyArray<CallerMessage>;
   /** Nothing arrived in time: end the turn, and a queued message wakes the caller later. */
   readonly timedOut: boolean;
 }
 
 export const emptyYield = (timedOut: boolean): YieldResult => ({
-  notices: null,
+  notices: [],
   messages: [],
   timedOut,
 });
@@ -38,8 +40,7 @@ export const yieldSeconds = (asked: number | undefined) =>
  */
 export const wakeMessage = "Companion: something arrived; call `yield` to receive it.";
 
-const companionText = (text: string) =>
-  text === wakeMessage || /^(DONE|FAILED|ASKS) <t3-thread:\/\//.test(text);
+const companionText = (text: string) => text === wakeMessage;
 
 /**
  * Messages that reached the caller's thread since it began to wait: what was queued or steered

@@ -128,10 +128,7 @@ export interface FollowMemory {
   readonly lastRequestId: string | null;
 }
 
-export type NoticeTag = "DONE" | "FAILED" | "ASKS";
-
 export interface Notice {
-  readonly tag: NoticeTag;
   /** The run or request it reports. */
   readonly key:
     | { readonly field: "run"; readonly id: string; readonly status: string }
@@ -146,7 +143,7 @@ export function dueNotice(memory: FollowMemory, observation: ThreadObservation):
   if (observation.kind === "asks") {
     return memory.lastRequestId === observation.requestId
       ? null
-      : { tag: "ASKS", key: { field: "request", id: observation.requestId } };
+      : { key: { field: "request", id: observation.requestId } };
   }
   if (observation.kind !== "ended" || !observation.settled) {
     return null;
@@ -154,10 +151,7 @@ export function dueNotice(memory: FollowMemory, observation: ThreadObservation):
   if (memory.lastRunId === observation.runId) {
     return null;
   }
-  return {
-    tag: observation.status === "failed" ? "FAILED" : "DONE",
-    key: { field: "run", id: observation.runId, status: observation.status },
-  };
+  return { key: { field: "run", id: observation.runId, status: observation.status } };
 }
 
 /** The memory after `notice` is delivered. */
@@ -184,49 +178,119 @@ const trimText = (text: string) => {
     : `${trimmed.slice(0, noticeTextLength).trimEnd()}… [cut; read the thread for the rest]`;
 };
 
-/**
- * What a notice says. A turn's own answer only: a turn that ends without one, such as a wake
- * the agent answered with silence, would otherwise repeat the previous turn's message, so a
- * completed one is not delivered at all. `status` mode, for a follow's first reply, falls back
- * to the thread's latest message to say where it stands.
- */
-export function noticeBody(
-  notice: Notice,
-  thread: {
-    readonly answer: string | undefined;
-    readonly lastMessage: string | undefined;
-    readonly question: string | null;
-    readonly error: string | null;
-  },
-  mode: "delivery" | "status",
-): string | null {
-  if (notice.key.field === "request") {
-    return thread.question ?? thread.lastMessage ?? "";
-  }
-  const answer = thread.answer ?? (mode === "status" ? thread.lastMessage : undefined);
-  if (notice.tag === "FAILED") {
-    return [thread.error, answer]
-      .filter((part) => part !== null && part !== undefined)
-      .join("\n\n");
-  }
-  if (answer === undefined) {
-    return notice.key.status === "completed" || notice.key.status === "idle" ? null : "";
-  }
-  return answer;
+/** What a thread waits on, as a notice carries it. */
+export type NoticeRequest =
+  | {
+      readonly kind: "question";
+      readonly requestId: string;
+      readonly questions: ReadonlyArray<{
+        readonly id: string;
+        readonly header: string;
+        readonly question: string;
+        readonly multiSelect: boolean;
+        readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
+      }>;
+    }
+  | {
+      readonly kind: "approval";
+      readonly requestId: string;
+      /** What it asks to do, such as `command`. */
+      readonly approvalKind: string;
+      readonly detail: string | null;
+    };
+
+/** What `yield` returns for one thread. */
+export interface NoticePayload {
+  readonly kind: "done" | "failed" | "interrupted" | "asks";
+  readonly thread: {
+    readonly threadId: string;
+    /** The t3cli environment name. */
+    readonly environment: string;
+    /** T3 Code's id of that environment, as T3 Code's MCP tools take it; null when unknown. */
+    readonly environmentId: string | null;
+    readonly link: string;
+    readonly title: string | null;
+  };
+  /** The run that ended; null for `asks`. */
+  readonly runId: string | null;
+  /** The turn's own answer, or for `asks` the latest message, cut at {@link noticeTextLength}. */
+  readonly message: string | null;
+  readonly error: string | null;
+  readonly request: NoticeRequest | null;
+  /** How to act on it with T3 Code's tools. */
+  readonly next: string;
 }
 
-/** Run outcomes other than completed and failed, which a DONE names. */
-const statusNote = (notice: Notice) =>
-  notice.key.field === "run" &&
-  notice.key.status !== "completed" &&
-  notice.key.status !== "failed" &&
-  notice.key.status !== "idle"
-    ? ` (${notice.key.status})`
-    : "";
+const kindOf = (notice: Notice): NoticePayload["kind"] => {
+  if (notice.key.field === "request") {
+    return "asks";
+  }
+  switch (notice.key.status) {
+    case "failed":
+      return "failed";
+    case "interrupted":
+    case "cancelled":
+    case "rolled_back":
+      return "interrupted";
+    default:
+      return "done";
+  }
+};
 
-export function formatNotice(notice: Notice, link: string, body: string): string {
-  const text = trimText(body);
-  return `${notice.tag} ${link}${statusNote(notice)}:${text.length === 0 ? " (no message)" : ` ${text}`}`;
+/**
+ * How to act on a notice. A question is answered through its request: a message does not
+ * resolve it, and the thread stays blocked. An approval only the user can grant.
+ */
+export function nextStep(kind: NoticePayload["kind"], request: NoticeRequest | null): string {
+  if (kind !== "asks") {
+    return "To give it more work, use t3_thread_send.";
+  }
+  if (request?.kind === "approval") {
+    return "It waits on an approval, which only the user can grant (in T3 Code, or t3cli thread approve). Tell the user; a message to the thread does not approve it.";
+  }
+  return "Answer with t3_pending_request { action: 'respond', threadId, environmentId, requestId, answers } where answers maps each question id to an option label (an array of labels when multiSelect) or your own text. Do not answer with t3_thread_send: a message leaves the question pending and the thread blocked.";
+}
+
+/**
+ * What `yield` returns for a notice, or null when it is not worth telling. A turn's own answer
+ * only: a turn that ends without one, such as a wake the agent answered with silence, would
+ * otherwise repeat the previous turn's message, so a completed one is not told at all. `status`
+ * mode, for a follow's first reply, falls back to the latest message to say where it stands.
+ */
+export function buildNotice(
+  notice: Notice,
+  thread: NoticePayload["thread"] & {
+    readonly answer: string | undefined;
+    readonly lastMessage: string | undefined;
+    readonly error: string | null;
+    readonly request: NoticeRequest | null;
+  },
+  mode: "delivery" | "status",
+): NoticePayload | null {
+  const kind = kindOf(notice);
+  const answer =
+    kind === "asks"
+      ? thread.lastMessage
+      : (thread.answer ?? (mode === "status" ? thread.lastMessage : undefined));
+  if (kind === "done" && answer === undefined && mode === "delivery") {
+    return null;
+  }
+  const request = kind === "asks" ? thread.request : null;
+  return {
+    kind,
+    thread: {
+      threadId: thread.threadId,
+      environment: thread.environment,
+      environmentId: thread.environmentId,
+      link: thread.link,
+      title: thread.title,
+    },
+    runId: notice.key.field === "run" ? notice.key.id : null,
+    message: answer === undefined ? null : trimText(answer),
+    error: kind === "failed" ? thread.error : null,
+    request,
+    next: nextStep(kind, request),
+  };
 }
 
 /**
@@ -268,9 +332,6 @@ export const inTurn = (shell: OrchestrationV2ThreadShell, nowMs: number) =>
   activeStatuses.has(shell.status) ||
   shell.pendingRuntimeRequest !== null ||
   hasQueuedTurnStart(shell, nowMs);
-
-/** What one `yield` returns for every notice a follower is owed, a block per thread. */
-export const combineNotices = (blocks: ReadonlyArray<string>) => blocks.join("\n\n");
 
 /** Names a batch for the server; a batch of one keeps its notice's name. */
 export const batchRequestId = (requestIds: ReadonlyArray<string>) => {

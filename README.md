@@ -264,15 +264,24 @@ The loop: `follow`, then `yield`. If `yield` times out, end your turn. When some
 Companion: something arrived; call `yield` to receive it.
 ```
 
-On that message, call `yield`. The wake never carries the notices, and there is one per batch: no second wake while one is unanswered. Notices come only as `yield`'s result, and each is told once, when a `yield` returns it. A notice is one block per thread:
+On that message, call `yield`. The wake never carries the notices, and there is one per batch: no second wake while one is unanswered. Notices come only as `yield`'s result, and each is told once, when a `yield` returns it. A notice is data, one per thread:
 
-```text
-DONE <t3-thread://v2/<env>/<thread>>: <the turn's last assistant message, cut at 4000 characters>
-FAILED <link>: <the error and its last message>
-ASKS <link>: <the questions or the approval it waits on>
+```ts
+{
+  kind: "done" | "failed" | "interrupted" | "asks",
+  thread: { threadId, environment, environmentId, link, title },
+  runId,    // the turn that ended; null for asks
+  message,  // the turn's own answer (for asks, the latest message), cut at 4000 characters
+  error,    // for failed
+  request,  // for asks: { kind: "question", requestId, questions: [{ id, header, question, multiSelect, options }] }
+            //        or { kind: "approval", requestId, approvalKind, detail }
+  next,     // how to act on it with T3 Code's tools
+}
 ```
 
-An interrupted turn is `DONE <link> (interrupted): …`. A completed turn that wrote no message of its own, such as a wake the agent answered with silence, is not reported rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread is reported too.
+Answer a followed thread's question with `t3_pending_request { action: "respond", threadId, environmentId, requestId, answers }`, with `answers` keyed by question id: not with `t3_thread_send`, which leaves the question pending and the thread blocked. An approval only the user can grant (in T3 Code, or `t3cli thread approve`). To give a thread that is done more work, use `t3_thread_send`.
+
+A completed turn that wrote no message of its own, such as a wake the agent answered with silence, is not reported rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread is reported too.
 
 Notices are batched per follower: a notice waits 3 seconds for others, and one `yield` returns them all. While the follower is in a turn outside `yield` (or has a queued message, or waits on its own question), the wake waits for that turn to end. A follower that only waits on its own subagents is between turns and is woken at once.
 

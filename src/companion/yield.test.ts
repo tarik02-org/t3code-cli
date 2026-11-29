@@ -9,6 +9,7 @@ import {
   deliveryRoute,
   emptyYield,
   maxYieldSeconds,
+  wakeMessage,
   yieldSeconds,
 } from "./yield.ts";
 
@@ -35,13 +36,13 @@ describe("callerMessages", () => {
     );
   });
 
-  it("does not count the companion's own notices", () => {
+  it("does not count the companion's own wake message", () => {
     assert.deepStrictEqual(
       callerMessages(
         [
           {
             role: "user",
-            text: "DONE <t3-thread://v2/env/thread>: ALPHA",
+            text: wakeMessage,
             createdBy: "agent",
             createdAt: at(since + 1),
           },
@@ -75,6 +76,6 @@ describe("yieldSeconds", () => {
   });
 
   it("returns nothing on timeout, so the caller ends its turn", () => {
-    assert.deepStrictEqual(emptyYield(true), { notices: null, messages: [], timedOut: true });
+    assert.deepStrictEqual(emptyYield(true), { notices: [], messages: [], timedOut: true });
   });
 });

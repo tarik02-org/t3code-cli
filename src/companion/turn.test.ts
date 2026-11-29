@@ -7,13 +7,12 @@ import * as DateTime from "effect/DateTime";
 
 import {
   batchRequestId,
-  combineNotices,
   dueNotice,
   inTurn,
   type FollowMemory,
-  formatNotice,
   initialMemory,
-  noticeBody,
+  buildNotice,
+  nextStep,
   noticeRequestId,
   noticeTextLength,
   observeProjection,
@@ -134,27 +133,20 @@ describe("observeThread", () => {
 });
 
 describe("dueNotice", () => {
-  it("maps a completed run to DONE and a failed one to FAILED", () => {
+  it("owes a notice for a turn that ended, with its outcome", () => {
     assert.deepStrictEqual(dueNotice(fresh, observeThread(shell(), later)), {
-      tag: "DONE",
       key: { field: "run", id: "run-1", status: "completed" },
     });
-    assert.equal(
-      dueNotice(fresh, observeThread(shell({ status: "failed" }), later))?.tag,
-      "FAILED",
+    assert.deepStrictEqual(
+      dueNotice(fresh, observeThread(shell({ status: "failed" }), later))?.key,
+      { field: "run", id: "run-1", status: "failed" },
     );
   });
 
-  it("maps an interrupted run to DONE that names the interruption", () => {
-    const notice = dueNotice(fresh, observeThread(shell({ status: "interrupted" }), later));
-    assert.isNotNull(notice);
-    assert.equal(formatNotice(notice, "<link>", "stopped"), "DONE <link> (interrupted): stopped");
-  });
-
-  it("maps a pending request to ASKS", () => {
+  it("owes a notice for a pending request", () => {
     assert.deepStrictEqual(
       dueNotice(fresh, observeThread(shell({ pendingRuntimeRequest: request("req-1") }), later)),
-      { tag: "ASKS", key: { field: "request", id: "req-1" } },
+      { key: { field: "request", id: "req-1" } },
     );
   });
 
@@ -189,27 +181,9 @@ describe("dueNotice", () => {
   });
 });
 
-describe("formatNotice", () => {
-  const done = { tag: "DONE", key: { field: "run", id: "run-1", status: "completed" } } as const;
-
-  it("puts the tag, the link and the trimmed message on one line", () => {
-    assert.equal(formatNotice(done, "<link>", "  all green\n"), "DONE <link>: all green");
-    assert.equal(formatNotice(done, "<link>", ""), "DONE <link>: (no message)");
-  });
-
-  it("cuts a long message", () => {
-    const text = formatNotice(done, "<link>", "x".repeat(noticeTextLength + 100));
-    assert.isTrue(text.endsWith("[cut; read the thread for the rest]"));
-    assert.isBelow(text.length, noticeTextLength + 100);
-  });
-});
-
 describe("noticeRequestId", () => {
   it("is the same for the same delivery and differs between turns and followers", () => {
-    const notice = {
-      tag: "DONE",
-      key: { field: "run", id: "run-1", status: "completed" },
-    } as const;
+    const notice = { key: { field: "run", id: "run-1", status: "completed" } } as const;
     const id = noticeRequestId({ threadId: "f" }, { threadId: "t" }, notice);
     assert.isAtMost(
       noticeRequestId({ threadId: "f".repeat(200) }, { threadId: "t".repeat(200) }, notice).length,
@@ -275,55 +249,106 @@ describe("observeProjection", () => {
   });
 });
 
-const runNotice = (status: string, tag: "DONE" | "FAILED" = "DONE") =>
-  ({ tag, key: { field: "run", id: "run-2", status } }) as const;
+const runNotice = (status: string) => ({ key: { field: "run", id: "run-2", status } }) as const;
+const askNotice = { key: { field: "request", id: "req-1" } } as const;
 
-describe("noticeBody", () => {
-  const thread = {
-    answer: undefined,
-    lastMessage: "the previous turn's answer",
-    question: null,
-    error: null,
-  };
+const target = {
+  threadId: "thread-a",
+  environment: "local",
+  environmentId: "env-1",
+  link: "<t3-thread://v2/env-1/thread-a>",
+  title: "Thread A",
+  answer: undefined,
+  lastMessage: "the previous turn's answer",
+  error: null,
+  request: null,
+};
 
-  it("uses the turn's own answer", () => {
-    assert.equal(
-      noticeBody(runNotice("completed"), { ...thread, answer: "new" }, "delivery"),
-      "new",
+const question = {
+  kind: "question",
+  requestId: "req-1",
+  questions: [
+    {
+      id: "color",
+      header: "Color",
+      question: "Red or Blue?",
+      multiSelect: false,
+      options: [
+        { label: "Red", description: "warm" },
+        { label: "Blue", description: "cool" },
+      ],
+    },
+  ],
+} as const;
+
+describe("buildNotice", () => {
+  it("reports a turn's own answer with the thread and run", () => {
+    assert.deepStrictEqual(
+      buildNotice(runNotice("completed"), { ...target, answer: "  all green\n" }, "delivery"),
+      {
+        kind: "done",
+        thread: {
+          threadId: "thread-a",
+          environment: "local",
+          environmentId: "env-1",
+          link: "<t3-thread://v2/env-1/thread-a>",
+          title: "Thread A",
+        },
+        runId: "run-2",
+        message: "all green",
+        error: null,
+        request: null,
+        next: nextStep("done", null),
+      },
     );
   });
 
   it("skips a completed turn without its own answer instead of repeating the previous one", () => {
-    assert.isNull(noticeBody(runNotice("completed"), thread, "delivery"));
-    assert.equal(noticeBody(runNotice("interrupted"), thread, "delivery"), "");
+    assert.isNull(buildNotice(runNotice("completed"), target, "delivery"));
     assert.equal(
-      noticeBody(runNotice("completed"), thread, "status"),
+      buildNotice(runNotice("completed"), target, "status")?.message,
       "the previous turn's answer",
     );
+    const interrupted = buildNotice(runNotice("interrupted"), target, "delivery");
+    assert.equal(interrupted?.kind, "interrupted");
+    assert.isNull(interrupted?.message);
   });
 
-  it("leads a failure with its error", () => {
-    assert.equal(
-      noticeBody(
-        runNotice("failed", "FAILED"),
-        { ...thread, error: "boom", answer: "partial" },
-        "delivery",
-      ),
-      "boom\n\npartial",
-    );
-    assert.equal(
-      noticeBody(runNotice("failed", "FAILED"), { ...thread, error: "boom" }, "delivery"),
-      "boom",
+  it("carries a failure's error", () => {
+    const failed = buildNotice(runNotice("failed"), { ...target, error: "boom" }, "delivery");
+    assert.equal(failed?.kind, "failed");
+    assert.equal(failed?.error, "boom");
+  });
+
+  it("carries the open question and says to answer it through its request", () => {
+    const asks = buildNotice(askNotice, { ...target, request: question }, "delivery");
+    assert.equal(asks?.kind, "asks");
+    assert.isNull(asks?.runId);
+    assert.deepStrictEqual(asks?.request, question);
+    assert.include(asks?.next, "t3_pending_request");
+    assert.include(asks?.next, "Do not answer with t3_thread_send");
+  });
+
+  it("says an approval needs the user", () => {
+    const approval = {
+      kind: "approval",
+      requestId: "req-2",
+      approvalKind: "command",
+      detail: "rm -rf build",
+    } as const;
+    assert.include(
+      buildNotice(askNotice, { ...target, request: approval }, "delivery")?.next,
+      "only the user can grant",
     );
   });
 
-  it("asks with the question, else the last message", () => {
-    const ask = { tag: "ASKS", key: { field: "request", id: "req-1" } } as const;
-    assert.equal(
-      noticeBody(ask, { ...thread, question: "Red or Blue?" }, "delivery"),
-      "Red or Blue?",
-    );
-    assert.equal(noticeBody(ask, thread, "delivery"), "the previous turn's answer");
+  it("cuts a long message", () => {
+    const message = buildNotice(
+      runNotice("completed"),
+      { ...target, answer: "x".repeat(noticeTextLength + 100) },
+      "delivery",
+    )?.message;
+    assert.isTrue(message?.endsWith("[cut; read the thread for the rest]"));
   });
 });
 
@@ -344,13 +369,6 @@ describe("batching", () => {
         }),
         later,
       ),
-    );
-  });
-
-  it("puts each thread's notice in its own block of one message", () => {
-    assert.equal(
-      combineNotices(["DONE <a>: one", "ASKS <b>: Red or Blue?"]),
-      "DONE <a>: one\n\nASKS <b>: Red or Blue?",
     );
   });
 

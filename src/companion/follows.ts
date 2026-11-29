@@ -34,14 +34,14 @@ import {
 import {
   batchRequestId,
   batchWindowMs,
-  combineNotices,
   currentNotice,
   dueNotice,
   inTurn,
-  formatNotice,
-  noticeBody,
+  buildNotice,
   initialMemory,
   type Notice,
+  type NoticePayload,
+  type NoticeRequest,
   noticeRequestId,
   observeProjection,
   observeThread,
@@ -73,28 +73,46 @@ export interface FollowResult {
   /** Where the thread stands now: `busy` until its turn ends, which is when the notice comes. */
   readonly state: ThreadObservation["kind"];
   /** What stands now, when the turn already ended or a question is open: no notice repeats it. */
-  readonly current: string | null;
+  readonly current: NoticePayload | null;
 }
 
-const questionText = (
+/** The open request a notice reports, as the web app reads it. */
+const noticeRequest = (
   projection: Parameters<typeof derivePendingThreadRequests>[0],
   requestId: string,
-) => {
+): NoticeRequest | null => {
   const requests = derivePendingThreadRequests(projection);
   const input = requests.userInputs.find((candidate) => candidate.requestId === requestId);
   if (input !== undefined) {
-    return input.questions
-      .map((question) => {
-        const options = question.options.map((option) => option.label).join(" / ");
-        return `${question.question}${options.length === 0 ? "" : ` [${options}]`}`;
-      })
-      .join("\n");
+    return {
+      kind: "question",
+      requestId,
+      questions: input.questions.map((question) => ({
+        id: question.id,
+        header: question.header,
+        question: question.question,
+        multiSelect: question.multiSelect,
+        options: question.options.map((option) => ({
+          label: option.label,
+          description: option.description,
+        })),
+      })),
+    };
   }
   const approval = requests.approvals.find((candidate) => candidate.requestId === requestId);
   return approval === undefined
     ? null
-    : `approve ${approval.requestKind}${approval.detail === undefined ? "" : `: ${approval.detail}`}`;
+    : {
+        kind: "approval",
+        requestId,
+        approvalKind: approval.requestKind,
+        detail: approval.detail ?? null,
+      };
 };
+
+/** A link T3 Code shows as a thread chip; the bare id when the server gave no id. */
+const threadLink = (ref: ThreadRef, id: string | null) =>
+  id === null ? `thread ${ref.threadId}` : `<t3-thread://v2/${id}/${ref.threadId}>`;
 
 const involves = (ref: ThreadRef) => (follow: Follow) =>
   threadRefKey(follow.target) === threadRefKey(ref) ||
@@ -192,8 +210,8 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     return ended.length;
   });
 
-  /** A link T3 Code shows as a thread chip; the bare id when the server gave no id. */
-  const threadLink = Effect.fn("CompanionFollows.threadLink")(function* (ref: ThreadRef) {
+  /** T3 Code's id of an environment, which its links and MCP tools use; null when unknown. */
+  const environmentId = Effect.fn("CompanionFollows.environmentId")(function* (ref: ThreadRef) {
     let id = environmentIds.get(ref.environment);
     id ??= yield* environments.resolve(ref.environment).pipe(
       Effect.flatMap((environment) => environment.orchestration.getServerConfig()),
@@ -205,10 +223,10 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         ),
       ),
     );
-    return id === undefined ? `thread ${ref.threadId}` : `<t3-thread://v2/${id}/${ref.threadId}>`;
+    return id ?? null;
   });
 
-  /** The notice's message, or null when it is not worth sending; see {@link noticeBody}. */
+  /** The notice `yield` returns, or null when it is not worth telling; see {@link buildNotice}. */
   const render = Effect.fn("CompanionFollows.render")(function* (
     target: ThreadRef,
     notice: Notice,
@@ -217,17 +235,23 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     const environment = yield* environments.resolve(target.environment);
     const projection = (yield* environment.orchestration.getThreadBoundedSnapshot(target.threadId))
       .projection;
-    const body = noticeBody(
+    const id = yield* environmentId(target);
+    const failed = notice.key.field === "run" && notice.key.status === "failed";
+    return buildNotice(
       notice,
       {
+        threadId: target.threadId,
+        environment: target.environment,
+        environmentId: id,
+        link: threadLink(target, id),
+        title: projection.thread.title,
         answer: notice.key.field === "run" ? runAnswer(projection, notice.key.id)?.text : undefined,
         lastMessage: latestAssistantMessage(projection)?.text,
-        question: notice.key.field === "request" ? questionText(projection, notice.key.id) : null,
-        error: notice.tag === "FAILED" ? threadLastError(projection) : null,
+        error: failed ? threadLastError(projection) : null,
+        request: notice.key.field === "request" ? noticeRequest(projection, notice.key.id) : null,
       },
       mode,
     );
-    return body === null ? null : formatNotice(notice, yield* threadLink(target), body);
   });
 
   /** Records a notice as told, however it ended. */
@@ -246,7 +270,9 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         yield* persist;
       }),
     );
-    yield* Effect.logInfo(`${outcomeWords[outcome]} ${item.notice.tag} for ${key}`);
+    yield* Effect.logInfo(
+      `${outcomeWords[outcome]} ${item.notice.key.field} ${item.notice.key.id} for ${key}`,
+    );
   });
 
   const send = Effect.fn("CompanionFollows.send")(function* (
@@ -280,13 +306,13 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const renderDue = Effect.fn("CompanionFollows.renderDue")(function* (
     items: ReadonlyArray<DueItem>,
   ) {
-    const rendered: Array<{ readonly item: DueItem; readonly block: string }> = [];
+    const rendered: Array<{ readonly item: DueItem; readonly payload: NoticePayload }> = [];
     for (const item of items) {
-      const block = yield* render(item.follow.target, item.notice, "delivery");
-      if (block === null) {
+      const payload = yield* render(item.follow.target, item.notice, "delivery");
+      if (payload === null) {
         yield* settle(item, "skipped");
       } else {
-        rendered.push({ item, block });
+        rendered.push({ item, payload });
       }
     }
     return rendered;
@@ -303,7 +329,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     }
     // False when the call ended meanwhile: the notices stay due for the next `yield`.
     const taken = yield* Deferred.succeed(waiter.done, {
-      notices: combineNotices(rendered.map((entry) => entry.block)),
+      notices: rendered.map((entry) => entry.payload),
       messages: [],
       timedOut: false,
     });
@@ -429,7 +455,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         waiter.sinceMs,
       );
       if (messages.length > 0) {
-        yield* Deferred.succeed(waiter.done, { notices: null, messages, timedOut: false });
+        yield* Deferred.succeed(waiter.done, { notices: [], messages, timedOut: false });
       }
     }
   }).pipe(
@@ -537,7 +563,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     const known = currentNotice(observation);
     return {
       target: target.ref,
-      link: yield* threadLink(target.ref),
+      link: threadLink(target.ref, yield* environmentId(target.ref)),
       state: observation.kind,
       current: known === null ? null : yield* render(target.ref, known, "status"),
     } satisfies FollowResult;
