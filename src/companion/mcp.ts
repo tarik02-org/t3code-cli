@@ -8,6 +8,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import { CompanionToolError } from "./error.ts";
 import { CompanionFollows } from "./follows.ts";
+import { yieldSeconds } from "./yield.ts";
 
 const Caller = {
   callerThreadId: Schema.String.annotate({
@@ -50,7 +51,24 @@ const UnfollowTool = Tool.make("unfollow", {
   failure: CompanionToolError,
 });
 
-export const CompanionToolkit = Toolkit.make(FollowTool, UnfollowTool);
+const YieldTool = Tool.make("yield", {
+  description:
+    "Wait for what you follow without ending your turn: blocks until a followed thread's notices are due (`notices`, the same `DONE|FAILED|ASKS <thread link>: …` blocks, each told once: while you wait they come here instead of as a queued message) or a message reaches your thread (`messages`: the user or another agent queued or steered something; answer it). After `timeoutSeconds` (default 240, at most 270) it returns `timedOut: true` with nothing: then end your turn, and a queued message wakes you when something arrives.",
+  parameters: Schema.Struct({
+    ...Caller,
+    timeoutSeconds: Schema.optional(Schema.Number).annotate({
+      description: "How long to wait at most (default 240, at most 270).",
+    }),
+  }),
+  success: Schema.Struct({
+    notices: Schema.NullOr(Schema.String),
+    messages: Schema.Array(Schema.Struct({ from: Schema.String, text: Schema.String })),
+    timedOut: Schema.Boolean,
+  }),
+  failure: CompanionToolError,
+});
+
+export const CompanionToolkit = Toolkit.make(FollowTool, UnfollowTool, YieldTool);
 
 /** Keeps the full cause in the daemon log and hands callers a stable message. */
 const asToolError =
@@ -70,6 +88,10 @@ const CompanionToolkitHandlers = CompanionToolkit.toLayer(
   Effect.gen(function* () {
     const follows = yield* CompanionFollows;
     return CompanionToolkit.of({
+      yield: (input) =>
+        follows
+          .yield(callerRef(input), yieldSeconds(input.timeoutSeconds))
+          .pipe(asToolError("yield")),
       follow: (input) =>
         follows
           .follow({
@@ -104,7 +126,7 @@ export const CompanionMcpLive = (version: string) =>
     name: "t3-companion",
     version,
     instructions:
-      "Wakes you when a T3 Code thread you follow ends its turn, the way a delegated task's result does. Call follow with your thread id (T3CODE_THREAD_ID) and the thread to follow, then end your turn: when that thread's turn ends, fails, or stops on a question or an approval, one message `DONE|FAILED|ASKS <thread link>: <its last message>` starts your next turn. No polling or t3_thread_wait needed.",
+      "Wakes you when a T3 Code thread you follow ends its turn, the way a delegated task's result does. Call follow with your thread id (T3CODE_THREAD_ID) and the thread to follow, then end your turn: when that thread's turn ends, fails, or stops on a question or an approval, one message `DONE|FAILED|ASKS <thread link>: <its last message>` starts your next turn, with the notices of several threads batched. Or call yield to wait inside your turn: it returns those notices, or a message the user sent you, as its result. No polling or t3_thread_wait needed.",
     path: companionMcpPath,
     protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],
     allowSessionTermination: true,

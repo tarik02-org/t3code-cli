@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -49,6 +50,7 @@ import {
   rememberNotice,
   type ThreadObservation,
 } from "./turn.ts";
+import { callerMessages, deliveryRoute, emptyYield, type YieldResult } from "./yield.ts";
 
 const tickInterval = Duration.seconds(2);
 /** How long after a send a follower is left alone, until its row shows the turn it started. */
@@ -100,7 +102,14 @@ const outcomeWords = {
   sent: "sent",
   already: "found already delivered",
   skipped: "skipped, no message of its own,",
+  yielded: "handed to the waiting yield",
 } as const;
+
+interface Waiter {
+  readonly ref: ThreadRef;
+  readonly sinceMs: number;
+  readonly done: Deferred.Deferred<YieldResult>;
+}
 
 interface DueItem {
   readonly follow: Follow;
@@ -157,6 +166,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const retryAt = new Map<string, number>();
   const firstDueAt = new Map<string, number>();
   const sentAt = new Map<string, number>();
+  const waiters = new Map<string, Waiter>();
   const environmentIds = new Map<string, string>();
 
   yield* Effect.logInfo(`${follows.size} follows loaded from ${file}`);
@@ -213,7 +223,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         answer: notice.key.field === "run" ? runAnswer(projection, notice.key.id)?.text : undefined,
         lastMessage: latestAssistantMessage(projection)?.text,
         question: notice.key.field === "request" ? questionText(projection, notice.key.id) : null,
-        error: threadLastError(projection),
+        error: notice.tag === "FAILED" ? threadLastError(projection) : null,
       },
       mode,
     );
@@ -278,12 +288,14 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   });
 
   /**
-   * Sends a follower every notice it is owed as one message. Returns false when the send failed
-   * and should be tried again.
+   * Hands a follower every notice it is owed as one message. Returns false when that failed and
+   * should be tried again.
    */
   const deliverBatch = Effect.fn("CompanionFollows.deliverBatch")(function* (
     follower: ThreadRef,
     items: ReadonlyArray<DueItem>,
+    /** The follower's waiting `yield`, which takes the batch instead of a queued message. */
+    waiter: Waiter | undefined,
   ) {
     const environment = yield* environments.resolve(follower.environment);
     // The server dedups a request id only within one MCP session, and each run mints its own, so
@@ -315,9 +327,25 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     if (toSend.length === 0) {
       return true;
     }
+    const message = combineNotices(toSend.map((entry) => entry.block));
+    if (waiter !== undefined) {
+      // False when the call ended meanwhile; the next round sends a queued message instead.
+      const taken = yield* Deferred.succeed(waiter.done, {
+        notices: message,
+        messages: [],
+        timedOut: false,
+      });
+      if (!taken) {
+        return false;
+      }
+      for (const entry of toSend) {
+        yield* settle(entry.item, "yielded");
+      }
+      return true;
+    }
     const outcome = yield* send(
       follower,
-      combineNotices(toSend.map((entry) => entry.block)),
+      message,
       batchRequestId(toSend.map((entry) => entry.id)),
     ).pipe(
       Effect.timeout(deliveryTimeout),
@@ -369,17 +397,27 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     for (const [key, batch] of batches) {
       const firstMs = firstDueAt.get(key) ?? nowMs;
       firstDueAt.set(key, firstMs);
-      const follower = seen.get(key);
-      if (
-        nowMs - firstMs < batchWindowMs ||
-        (retryAt.get(key) ?? 0) > nowMs ||
-        // Our last message may not show in the follower's row yet.
-        nowMs - (sentAt.get(key) ?? 0) < Duration.toMillis(sentCooldown) ||
-        (follower !== undefined && "shell" in follower && inTurn(follower.shell, nowMs))
-      ) {
+      if (nowMs - firstMs < batchWindowMs) {
         continue;
       }
-      const delivered = yield* deliverBatch(batch.follower, batch.items).pipe(
+      const follower = seen.get(key);
+      const waiter = waiters.get(key);
+      const route = deliveryRoute({
+        yielding: waiter !== undefined,
+        inTurn: follower !== undefined && "shell" in follower && inTurn(follower.shell, nowMs),
+        coolingDown:
+          (retryAt.get(key) ?? 0) > nowMs ||
+          // Our last message may not show in the follower's row yet.
+          nowMs - (sentAt.get(key) ?? 0) < Duration.toMillis(sentCooldown),
+      });
+      if (route === "hold") {
+        continue;
+      }
+      const delivered = yield* deliverBatch(
+        batch.follower,
+        batch.items,
+        route === "yield" ? waiter : undefined,
+      ).pipe(
         Effect.catch((error) =>
           Effect.logWarning(`could not deliver to ${key}`, error).pipe(Effect.as(false)),
         ),
@@ -387,11 +425,69 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       if (delivered) {
         retryAt.delete(key);
         firstDueAt.delete(key);
-        sentAt.set(key, nowMs);
-      } else {
+        if (route === "send") {
+          sentAt.set(key, nowMs);
+        }
+      } else if (route === "send") {
         retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
       }
     }
+    yield* wakeOnMessages;
+  });
+
+  /** Ends a waiting `yield` whose thread got a message: the caller should answer it. */
+  const wakeOnMessages = Effect.gen(function* () {
+    for (const [key, waiter] of waiters) {
+      const entry = seen.get(key);
+      const latestMs =
+        entry !== undefined && "shell" in entry && entry.shell.latestUserMessageAt !== null
+          ? DateTime.toEpochMillis(entry.shell.latestUserMessageAt)
+          : 0;
+      if (latestMs <= waiter.sinceMs) {
+        continue;
+      }
+      const environment = yield* environments.resolve(waiter.ref.environment);
+      const messages = callerMessages(
+        (yield* environment.orchestration.getThreadBoundedSnapshot(waiter.ref.threadId)).projection
+          .messages,
+        waiter.sinceMs,
+      );
+      if (messages.length > 0) {
+        yield* Deferred.succeed(waiter.done, { notices: null, messages, timedOut: false });
+      }
+    }
+  }).pipe(
+    Effect.catch((error) => Effect.logWarning("could not read a waiting caller's messages", error)),
+  );
+
+  /**
+   * Blocks until the caller is owed notices or its thread gets a message, or `seconds` pass. A
+   * newer `yield` of the same caller ends this one with an empty result.
+   */
+  const yieldFor = Effect.fn("CompanionFollows.yield")(function* (
+    caller: ThreadRefInput,
+    seconds: number,
+  ) {
+    const { ref } = yield* canonical(caller);
+    const key = threadRefKey(ref);
+    const done = yield* Deferred.make<YieldResult>();
+    const previous = waiters.get(key);
+    if (previous !== undefined) {
+      yield* Deferred.succeed(previous.done, emptyYield(false));
+    }
+    waiters.set(key, { ref, sinceMs: yield* Clock.currentTimeMillis, done });
+    return yield* Deferred.await(done).pipe(
+      Effect.timeoutOption(Duration.seconds(seconds)),
+      Effect.map(Option.getOrElse(() => emptyYield(true))),
+      // Also on a cancelled call: its notices then go out as a queued message.
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (waiters.get(key)?.done === done) {
+            waiters.delete(key);
+          }
+        }),
+      ),
+    );
   });
 
   const canonical = Effect.fn("CompanionFollows.canonical")(function* (input: ThreadRefInput) {
@@ -581,6 +677,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     forget,
     /** Delivers due notices until interrupted. */
     run,
+    yield: yieldFor,
   };
 });
 
