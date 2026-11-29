@@ -32,7 +32,14 @@ export const emptyYield = (timedOut: boolean): YieldResult => ({
 export const yieldSeconds = (asked: number | undefined) =>
   asked === undefined || !(asked > 0) ? defaultYieldSeconds : Math.min(asked, maxYieldSeconds);
 
-const noticePattern = /^(DONE|FAILED|ASKS) <t3-thread:\/\//;
+/**
+ * The only message the companion queues: it says notices wait, and carries none of them, so a
+ * notice is told once, by the `yield` that returns it.
+ */
+export const wakeMessage = "Companion: something arrived; call `yield` to receive it.";
+
+const companionText = (text: string) =>
+  text === wakeMessage || /^(DONE|FAILED|ASKS) <t3-thread:\/\//.test(text);
 
 /**
  * Messages that reached the caller's thread since it began to wait: what was queued or steered
@@ -52,14 +59,14 @@ export function callerMessages(
       (message) =>
         message.role === "user" &&
         DateTime.toEpochMillis(message.createdAt) > sinceMs &&
-        !noticePattern.test(message.text),
+        !companionText(message.text),
     )
     .map((message) => ({ from: message.createdBy ?? "user", text: message.text }));
 }
 
 /**
- * Where a follower's batch goes: into its waiting `yield`, which takes it instead of a queued
- * message, so nothing is told twice; else a queued message once the follower is between turns.
+ * Where a follower's batch goes: into its waiting `yield`; else a queued wake message, once the
+ * follower is between turns and no earlier wake is still unanswered.
  */
 export function deliveryRoute(follower: {
   readonly yielding: boolean;

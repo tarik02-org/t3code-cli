@@ -269,22 +269,8 @@ export const inTurn = (shell: OrchestrationV2ThreadShell, nowMs: number) =>
   shell.pendingRuntimeRequest !== null ||
   hasQueuedTurnStart(shell, nowMs);
 
-/** One message for every notice a follower is owed, a block per thread. */
+/** What one `yield` returns for every notice a follower is owed, a block per thread. */
 export const combineNotices = (blocks: ReadonlyArray<string>) => blocks.join("\n\n");
-
-/** The follower's messages that carry a notice's block, alone or in a batch. */
-export const copiesOf = (
-  block: string,
-  messages: ReadonlyArray<{ readonly id: string; readonly text: string }>,
-) => messages.filter((message) => message.text.includes(block)).map((message) => message.id);
-
-/**
- * Whether an attempt cut short still delivered a notice: a message carries its block that the
- * follower lacked when the attempt began. Two turns can end with the same text, and a copy from
- * before the attempt is the earlier turn's.
- */
-export const deliveredBefore = (copies: ReadonlyArray<string>, earlier: ReadonlyArray<string>) =>
-  copies.some((id) => !earlier.includes(id));
 
 /** Names a batch for the server; a batch of one keeps its notice's name. */
 export const batchRequestId = (requestIds: ReadonlyArray<string>) => {

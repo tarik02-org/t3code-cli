@@ -253,12 +253,18 @@ t3cli companion run [--port 47731] [--log-file <path>]
 
 Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your agent harness. Its tools:
 
-- `follow({ callerThreadId, threadId, callerEnvironment?, environment? })`: `callerThreadId` is your own thread (`T3CODE_THREAD_ID`). The result says where the followed thread stands now; if its turn already ended or a question is open, `current` carries that message.
+- `follow({ callerThreadId, threadId, callerEnvironment?, environment? })`: `callerThreadId` is your own thread (`T3CODE_THREAD_ID`). The result says where the followed thread stands now; if its turn already ended or a question is open, `current` carries that notice.
+- `yield({ callerThreadId, callerEnvironment?, timeoutSeconds? })`: receive what you follow. It returns as soon as notices of followed threads are due (`notices`) or a message reaches your thread (`messages`: the user or another agent queued or steered something, with its text). After `timeoutSeconds` (default 240, at most 270, under clients' five-minute limit for a silent tool call) it returns `timedOut: true` with nothing. A new `yield` from the same thread ends the previous one empty.
 - `unfollow({ callerThreadId, threadId?, ... })`: stop following one thread, or all of them.
-- `yield({ callerThreadId, callerEnvironment?, timeoutSeconds? })`: wait inside your turn instead of ending it. It returns as soon as notices of followed threads are due (`notices`, the same blocks as the message below) or a message reaches your thread (`messages`: the user or another agent queued or steered something, with its text). While you wait, notices come only as its result, never also as a queued message. After `timeoutSeconds` (default 240, at most 270, under clients' five-minute limit for a silent tool call) it returns `timedOut: true` with nothing; then end your turn, and a queued message wakes you when something arrives. A new `yield` from the same thread ends the previous one empty.
 - `thread_disconnect({ threadId, environment?, continue? })`: what `t3cli thread disconnect [--continue]` does, for a thread on any stored environment; a thread may call it on itself with `continue: true`.
 
-Each time a followed thread's turn ends, or it stops on a pending question or approval, the companion sends the follower one message, queued as its next turn (`t3_thread_send` with `mode: "queue"`):
+The loop: `follow`, then `yield`. If `yield` times out, end your turn. When something arrives for a thread outside `yield`, the companion queues it one static message, which starts its next turn:
+
+```text
+Companion: something arrived; call `yield` to receive it.
+```
+
+On that message, call `yield`. The wake never carries the notices, and there is one per batch: no second wake while one is unanswered. Notices come only as `yield`'s result, and each is told once, when a `yield` returns it. A notice is one block per thread:
 
 ```text
 DONE <t3-thread://v2/<env>/<thread>>: <the turn's last assistant message, cut at 4000 characters>
@@ -266,15 +272,15 @@ FAILED <link>: <the error and its last message>
 ASKS <link>: <the questions or the approval it waits on>
 ```
 
-An interrupted turn is `DONE <link> (interrupted): …`. A completed turn that wrote no message of its own, such as a wake the agent answered with silence, sends nothing rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread sends one message too.
+An interrupted turn is `DONE <link> (interrupted): …`. A completed turn that wrote no message of its own, such as a wake the agent answered with silence, is not reported rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread is reported too.
 
-Notices are batched per follower: one message carries a block per thread. A notice waits 3 seconds for others, and while the follower is in a turn (or has a queued message, or waits on its own question) every notice is held and sent together right after that turn ends. A follower that only waits on its own subagents is between turns and is told at once.
+Notices are batched per follower: a notice waits 3 seconds for others, and one `yield` returns them all. While the follower is in a turn outside `yield` (or has a queued message, or waits on its own question), the wake waits for that turn to end. A follower that only waits on its own subagents is between turns and is woken at once.
 
 How it works:
 
-- It connects to every stored t3cli environment (`t3cli env list`) and reads each server's shell stream, the one the web app reads. A turn counts as ended once the thread has no active run, no queued message and no awaited subagent for 5 seconds, so a queued follow-up does not produce a message.
-- Follows and the last turn and request reported for each are saved in `companion-follows.json` in `%LOCALAPPDATA%\t3cli` on Windows, `$XDG_STATE_HOME/t3cli` (default `~/.local/state/t3cli`) elsewhere, or `T3CLI_COMPANION_STATE_DIR`. A turn that ended while the companion was down is reported when it starts again; one already reported is not. A delivery cut short by a crash is checked against the follower's messages before it is retried.
-- On an environment whose T3 home is on this machine, messages go through the server's own MCP endpoint and show as from an agent. Elsewhere they are dispatched over the websocket and show as from the user.
+- It connects to every stored t3cli environment (`t3cli env list`) and reads each server's shell stream, the one the web app reads. A turn counts as ended once the thread has no active run, no queued message and no awaited subagent for 5 seconds, so a queued follow-up does not produce a notice.
+- Follows and the last turn and request reported for each are saved in `companion-follows.json` in `%LOCALAPPDATA%\t3cli` on Windows, `$XDG_STATE_HOME/t3cli` (default `~/.local/state/t3cli`) elsewhere, or `T3CLI_COMPANION_STATE_DIR`. A turn that ended while the companion was down is reported when it starts again; one a `yield` already returned is not.
+- On an environment whose T3 home is on this machine, the wake message goes through the server's own MCP endpoint and shows as from an agent. Elsewhere it is dispatched over the websocket and shows as from the user.
 - The follower and the followed thread may live in different environments, as long as t3cli is paired with both (`environment` / `callerEnvironment` name them; the default environment otherwise). Threads are not followed automatically: call `follow` after launching or messaging one.
 
 Run it under your service manager or in a T3 Code terminal; it stops with the process.

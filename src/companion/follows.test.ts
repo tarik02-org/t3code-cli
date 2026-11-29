@@ -4,7 +4,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2Command, OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import type { T3Orchestration } from "../orchestration/service.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { makeCompanionFollows } from "./follows.ts";
+import { wakeMessage } from "./yield.ts";
 
 const at = (ms: number) => DateTime.makeUnsafe(ms);
 const follower = "thread-follower";
@@ -39,7 +40,7 @@ const makeServer = () => {
     [follower, []],
     [target, []],
   ]);
-  const dispatched: Array<unknown> = [];
+  const dispatched: Array<OrchestrationV2Command> = [];
   const projection = (threadId: string) =>
     fromPartial<
       ReturnType<T3Orchestration["Service"]["getThreadProjection"]> extends Effect.Effect<
@@ -82,7 +83,7 @@ const makeServer = () => {
     getThreadProjection: (threadId: string) => Effect.succeed(projection(threadId)),
     getThreadBoundedSnapshot: (threadId: string) =>
       Effect.succeed(fromPartial({ projection: projection(threadId) })),
-    dispatch: (command: unknown) =>
+    dispatch: (command: OrchestrationV2Command) =>
       Effect.sync(() => {
         dispatched.push(command);
         return fromPartial({ sequence: 1 });
@@ -184,6 +185,45 @@ describe("yield", () => {
       // Told once: neither now nor later as a queued message.
       yield* pass(30);
       assert.equal(server.dispatched.length, 0);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect("wakes a follower outside yield once, with a message that carries no notice", () =>
+    Effect.gen(function* () {
+      const { follows, server } = yield* setup();
+      // The follower's turn ended: it is not inside yield.
+      yield* follows.ingest(
+        "local",
+        shell(follower, { status: "completed", latestRunCompletedAt: at(0) }),
+      );
+      server.messages.get(target)?.push({
+        id: "m1",
+        role: "assistant",
+        text: "ALPHA",
+        runId: "run-1",
+        createdBy: "agent",
+        createdAt: at(1_000),
+      });
+      yield* follows.ingest(
+        "local",
+        shell(target, { status: "completed", latestRunCompletedAt: at(1_000) }),
+      );
+      yield* pass(30);
+      assert.deepStrictEqual(
+        server.dispatched.map((command) =>
+          command.type === "message.dispatch" ? command.text : command.type,
+        ),
+        [wakeMessage],
+      );
+      // Its yield then returns the notice, once.
+      const first = yield* Effect.forkChild(follows.yield({ threadId: follower }, 60));
+      yield* pass(5);
+      const result = yield* Fiber.join(first);
+      assert.equal(result.notices, `DONE <t3-thread://v2/env-1/${target}>: ALPHA`);
+      const waiting = yield* Effect.forkChild(follows.yield({ threadId: follower }, 10));
+      yield* pass(11);
+      assert.isTrue((yield* Fiber.join(waiting)).timedOut);
+      assert.equal(server.dispatched.length, 1);
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 

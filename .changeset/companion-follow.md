@@ -2,4 +2,4 @@
 "t3code-cli": minor
 ---
 
-add `t3cli companion run`: an MCP daemon whose `follow` tool wakes a thread with one `DONE`, `FAILED` or `ASKS` message each time a thread it follows ends its turn or waits on a question or approval, batched per follower while it is in a turn, or returned by a blocking `yield` call, across restarts and stored environments
+add `t3cli companion run`: an MCP daemon whose `follow` and `yield` tools tell a thread when threads it follows end their turn or wait on a question or approval: `yield` returns the `DONE`, `FAILED` and `ASKS` notices, batched, and a thread outside `yield` gets one static wake message telling it to call `yield`; follows survive restarts and span stored environments

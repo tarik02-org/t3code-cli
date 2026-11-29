@@ -8,8 +8,6 @@ import * as DateTime from "effect/DateTime";
 import {
   batchRequestId,
   combineNotices,
-  copiesOf,
-  deliveredBefore,
   dueNotice,
   inTurn,
   type FollowMemory,
@@ -354,20 +352,6 @@ describe("batching", () => {
       combineNotices(["DONE <a>: one", "ASKS <b>: Red or Blue?"]),
       "DONE <a>: one\n\nASKS <b>: Red or Blue?",
     );
-  });
-
-  it("finds a notice delivered alone or in a batch only in messages newer than the attempt", () => {
-    const block = "DONE <a>: same text";
-    const messages = [
-      { id: "m1", text: block },
-      { id: "m2", text: "unrelated" },
-      { id: "m3", text: `ASKS <b>: q\n\n${block}` },
-    ];
-    const copies = copiesOf(block, messages);
-    assert.deepStrictEqual(copies, ["m1", "m3"]);
-    // m1 was there when the attempt began: an earlier turn with the same text.
-    assert.isTrue(deliveredBefore(copies, ["m1"]));
-    assert.isFalse(deliveredBefore(["m1"], ["m1"]));
   });
 
   it("names a batch by its notices, in any order, and a batch of one by its notice", () => {

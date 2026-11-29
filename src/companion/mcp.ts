@@ -13,7 +13,7 @@ import { yieldSeconds } from "./yield.ts";
 
 const Caller = {
   callerThreadId: Schema.String.annotate({
-    description: "Your own T3 Code thread id (T3CODE_THREAD_ID). Notices are sent to it.",
+    description: "Your own T3 Code thread id (T3CODE_THREAD_ID).",
   }),
   callerEnvironment: Schema.optional(Schema.String).annotate({
     description:
@@ -31,7 +31,7 @@ const Target = {
 
 const FollowTool = Tool.make("follow", {
   description:
-    "Follow a thread: each time its turn ends, or it waits on a question or an approval, you get one message `DONE|FAILED|ASKS <thread link>: <its last message>`, queued as your next turn. Following lasts until unfollow or until either thread is archived. The result says where the thread stands now; if its turn already ended or a question is open, `current` carries that and no message repeats it.",
+    "Follow a thread, then call yield: each time its turn ends, or it waits on a question or an approval, yield returns a notice `DONE|FAILED|ASKS <thread link>: <its last message>`. Outside yield you instead get one queued message, `Companion: something arrived; call `yield` to receive it.`; call yield then. Following lasts until unfollow or until either thread is archived. The result says where the thread stands now; if its turn already ended or a question is open, `current` carries that and no notice repeats it.",
   parameters: Schema.Struct({ ...Caller, ...Target }),
   success: Schema.Struct({
     link: Schema.String,
@@ -54,7 +54,7 @@ const UnfollowTool = Tool.make("unfollow", {
 
 const YieldTool = Tool.make("yield", {
   description:
-    "Wait for what you follow without ending your turn: blocks until a followed thread's notices are due (`notices`, the same `DONE|FAILED|ASKS <thread link>: …` blocks, each told once: while you wait they come here instead of as a queued message) or a message reaches your thread (`messages`: the user or another agent queued or steered something; answer it). After `timeoutSeconds` (default 240, at most 270) it returns `timedOut: true` with nothing: then end your turn, and a queued message wakes you when something arrives.",
+    "Receive what you follow: blocks until a followed thread's notices are due and returns them (`notices`, `DONE|FAILED|ASKS <thread link>: …` blocks, one per thread; this is the only way notices arrive, and each comes once), or until a message reaches your thread (`messages`: the user or another agent queued or steered something; answer it). After `timeoutSeconds` (default 240, at most 270) it returns `timedOut: true` with nothing: end your turn then, and when something arrives a queued message `Companion: something arrived; call `yield` to receive it.` wakes you; call yield again.",
   parameters: Schema.Struct({
     ...Caller,
     timeoutSeconds: Schema.optional(Schema.Number).annotate({
@@ -164,7 +164,7 @@ export const CompanionMcpLive = (version: string) =>
     name: "t3-companion",
     version,
     instructions:
-      "Wakes you when a T3 Code thread you follow ends its turn, the way a delegated task's result does. Call follow with your thread id (T3CODE_THREAD_ID) and the thread to follow, then end your turn: when that thread's turn ends, fails, or stops on a question or an approval, one message `DONE|FAILED|ASKS <thread link>: <its last message>` starts your next turn, with the notices of several threads batched. Or call yield to wait inside your turn: it returns those notices, or a message the user sent you, as its result. No polling or t3_thread_wait needed.",
+      "Tells you when a T3 Code thread you follow ends its turn, fails, or stops on a question or an approval, the way a delegated task's result does. Call follow with your thread id (T3CODE_THREAD_ID) and the thread to follow, then call yield: it returns the notices, `DONE|FAILED|ASKS <thread link>: <its last message>` blocks, or a message the user sent you. If yield times out, end your turn; when something arrives, a queued message `Companion: something arrived; call `yield` to receive it.` starts your next turn: call yield then. Notices come only as yield's result. No polling or t3_thread_wait needed.",
     path: companionMcpPath,
     protocols: [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28],
     allowSessionTermination: true,

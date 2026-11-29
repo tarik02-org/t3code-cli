@@ -35,9 +35,7 @@ import {
   batchRequestId,
   batchWindowMs,
   combineNotices,
-  copiesOf,
   currentNotice,
-  deliveredBefore,
   dueNotice,
   inTurn,
   formatNotice,
@@ -50,11 +48,15 @@ import {
   rememberNotice,
   type ThreadObservation,
 } from "./turn.ts";
-import { callerMessages, deliveryRoute, emptyYield, type YieldResult } from "./yield.ts";
+import {
+  callerMessages,
+  deliveryRoute,
+  emptyYield,
+  wakeMessage,
+  type YieldResult,
+} from "./yield.ts";
 
 const tickInterval = Duration.seconds(2);
-/** How long after a send a follower is left alone, until its row shows the turn it started. */
-const sentCooldown = Duration.seconds(10);
 /** How long a delivery that failed waits before it is tried again. */
 const retryDelay = Duration.seconds(30);
 const deliveryTimeout = Duration.seconds(30);
@@ -99,10 +101,8 @@ const involves = (ref: ThreadRef) => (follow: Follow) =>
   threadRefKey(follow.follower) === threadRefKey(ref);
 
 const outcomeWords = {
-  sent: "sent",
-  already: "found already delivered",
   skipped: "skipped, no message of its own,",
-  yielded: "handed to the waiting yield",
+  yielded: "returned by yield",
 } as const;
 
 interface Waiter {
@@ -161,11 +161,11 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const seen = new Map<string, Seen>();
   const observe = (entry: Seen, nowMs: number) =>
     "shell" in entry ? observeThread(entry.shell, nowMs) : entry.observation;
-  // By follower thread ref key: when a failed delivery is tried again, when its oldest held
-  // notice became due, and when it was last sent a message.
+  // By follower thread ref key: when a failed wake is tried again, when its oldest due notice
+  // became due, and the followers woken for what is due now, until a `yield` takes it.
   const retryAt = new Map<string, number>();
   const firstDueAt = new Map<string, number>();
-  const sentAt = new Map<string, number>();
+  const woken = new Set<string>();
   const waiters = new Map<string, Waiter>();
   const environmentIds = new Map<string, string>();
 
@@ -230,22 +230,10 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     return body === null ? null : formatNotice(notice, yield* threadLink(target), body);
   });
 
-  /** Marks the delivery as begun, so an attempt cut short is checked before it repeats. */
-  const markPending = (key: string, pending: NonNullable<Follow["pending"]>) =>
-    locked(
-      Effect.gen(function* () {
-        const current = follows.get(key);
-        if (current !== undefined) {
-          follows.set(key, { ...current, pending });
-          yield* persist;
-        }
-      }),
-    );
-
   /** Records a notice as told, however it ended. */
   const settle = Effect.fn("CompanionFollows.settle")(function* (
     item: DueItem,
-    outcome: keyof typeof outcomeWords | "refused",
+    outcome: keyof typeof outcomeWords,
   ) {
     const key = followKey(item.follow);
     yield* locked(
@@ -254,13 +242,11 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         if (current === undefined) {
           return;
         }
-        follows.set(key, { ...current, ...rememberNotice(current, item.notice), pending: null });
+        follows.set(key, { ...current, ...rememberNotice(current, item.notice) });
         yield* persist;
       }),
     );
-    if (outcome !== "refused") {
-      yield* Effect.logInfo(`${outcomeWords[outcome]} ${item.notice.tag} for ${key}`);
-    }
+    yield* Effect.logInfo(`${outcomeWords[outcome]} ${item.notice.tag} for ${key}`);
   });
 
   const send = Effect.fn("CompanionFollows.send")(function* (
@@ -288,70 +274,68 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   });
 
   /**
-   * Hands a follower every notice it is owed as one message. Returns false when that failed and
-   * should be tried again.
+   * Renders a follower's due notices. A turn without an answer of its own is settled here, as
+   * nothing worth telling.
    */
-  const deliverBatch = Effect.fn("CompanionFollows.deliverBatch")(function* (
-    follower: ThreadRef,
+  const renderDue = Effect.fn("CompanionFollows.renderDue")(function* (
     items: ReadonlyArray<DueItem>,
-    /** The follower's waiting `yield`, which takes the batch instead of a queued message. */
-    waiter: Waiter | undefined,
   ) {
-    const environment = yield* environments.resolve(follower.environment);
-    // The server dedups a request id only within one MCP session, and each run mints its own, so
-    // an attempt cut short by a crash, a restart or a timeout is looked for in the follower.
-    const messages = (yield* environment.orchestration.getThreadBoundedSnapshot(
-      follower.threadId,
-    )).projection.messages.map((message) => ({ id: message.id as string, text: message.text }));
-    const toSend: Array<{ readonly item: DueItem; readonly block: string; readonly id: string }> =
-      [];
+    const rendered: Array<{ readonly item: DueItem; readonly block: string }> = [];
     for (const item of items) {
       const block = yield* render(item.follow.target, item.notice, "delivery");
       if (block === null) {
         yield* settle(item, "skipped");
-        continue;
-      }
-      const id = noticeRequestId(item.follow.follower, item.follow.target, item.notice);
-      const copies = copiesOf(block, messages);
-      const pending = item.follow.pending;
-      if (pending?.requestId === id) {
-        if (deliveredBefore(copies, pending.earlier)) {
-          yield* settle(item, "already");
-          continue;
-        }
       } else {
-        yield* markPending(followKey(item.follow), { requestId: id, earlier: copies });
+        rendered.push({ item, block });
       }
-      toSend.push({ item, block, id });
     }
-    if (toSend.length === 0) {
-      return true;
+    return rendered;
+  });
+
+  /** Returns a follower's notices from its waiting `yield`; only then are they told. */
+  const handToYield = Effect.fn("CompanionFollows.handToYield")(function* (
+    waiter: Waiter,
+    items: ReadonlyArray<DueItem>,
+  ) {
+    const rendered = yield* renderDue(items);
+    if (rendered.length === 0) {
+      return;
     }
-    const message = combineNotices(toSend.map((entry) => entry.block));
-    if (waiter !== undefined) {
-      // False when the call ended meanwhile; the next round sends a queued message instead.
-      const taken = yield* Deferred.succeed(waiter.done, {
-        notices: message,
-        messages: [],
-        timedOut: false,
-      });
-      if (!taken) {
-        return false;
-      }
-      for (const entry of toSend) {
+    // False when the call ended meanwhile: the notices stay due for the next `yield`.
+    const taken = yield* Deferred.succeed(waiter.done, {
+      notices: combineNotices(rendered.map((entry) => entry.block)),
+      messages: [],
+      timedOut: false,
+    });
+    if (taken) {
+      for (const entry of rendered) {
         yield* settle(entry.item, "yielded");
       }
-      return true;
     }
-    const outcome = yield* send(
-      follower,
-      message,
-      batchRequestId(toSend.map((entry) => entry.id)),
-    ).pipe(
+  });
+
+  /**
+   * Tells a follower outside `yield` that notices wait, with one static message that carries
+   * none of them: they come only as the result of its next `yield`. False when the send failed.
+   */
+  const wake = Effect.fn("CompanionFollows.wake")(function* (
+    follower: ThreadRef,
+    items: ReadonlyArray<DueItem>,
+  ) {
+    const rendered = yield* renderDue(items);
+    if (rendered.length === 0) {
+      return "nothing" as const;
+    }
+    const requestId = batchRequestId(
+      rendered.map((entry) =>
+        noticeRequestId(entry.item.follow.follower, entry.item.follow.target, entry.item.notice),
+      ),
+    );
+    return yield* send(follower, wakeMessage, requestId).pipe(
       Effect.timeout(deliveryTimeout),
       Effect.as("sent" as const),
       Effect.catch((error) =>
-        Effect.logWarning(`could not deliver to ${threadRefKey(follower)}`, error).pipe(
+        Effect.logWarning(`could not wake ${threadRefKey(follower)}`, error).pipe(
           // T3 Code said no, such as to a deleted follower: trying again changes nothing.
           Effect.as(
             Predicate.isTagged(error, "CompanionAgentSendError") && error.refused
@@ -361,13 +345,6 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         ),
       ),
     );
-    if (outcome === "failed") {
-      return false;
-    }
-    for (const entry of toSend) {
-      yield* settle(entry.item, outcome);
-    }
-    return true;
   });
 
   const tick = Effect.gen(function* () {
@@ -392,6 +369,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     for (const key of firstDueAt.keys()) {
       if (!batches.has(key)) {
         firstDueAt.delete(key);
+        woken.delete(key);
       }
     }
     for (const [key, batch] of batches) {
@@ -405,31 +383,29 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       const route = deliveryRoute({
         yielding: waiter !== undefined,
         inTurn: follower !== undefined && "shell" in follower && inTurn(follower.shell, nowMs),
-        coolingDown:
-          (retryAt.get(key) ?? 0) > nowMs ||
-          // Our last message may not show in the follower's row yet.
-          nowMs - (sentAt.get(key) ?? 0) < Duration.toMillis(sentCooldown),
+        // One wake per batch: no second one while the first is unanswered.
+        coolingDown: woken.has(key) || (retryAt.get(key) ?? 0) > nowMs,
       });
       if (route === "hold") {
         continue;
       }
-      const delivered = yield* deliverBatch(
-        batch.follower,
-        batch.items,
-        route === "yield" ? waiter : undefined,
-      ).pipe(
+      if (route === "yield" && waiter !== undefined) {
+        yield* handToYield(waiter, batch.items).pipe(
+          Effect.catch((error) => Effect.logWarning(`could not hand notices to ${key}`, error)),
+        );
+        continue;
+      }
+      const outcome = yield* wake(batch.follower, batch.items).pipe(
         Effect.catch((error) =>
-          Effect.logWarning(`could not deliver to ${key}`, error).pipe(Effect.as(false)),
+          Effect.logWarning(`could not wake ${key}`, error).pipe(Effect.as("failed" as const)),
         ),
       );
-      if (delivered) {
-        retryAt.delete(key);
-        firstDueAt.delete(key);
-        if (route === "send") {
-          sentAt.set(key, nowMs);
-        }
-      } else if (route === "send") {
+      if (outcome === "failed") {
         retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
+      } else if (outcome !== "nothing") {
+        retryAt.delete(key);
+        woken.add(key);
+        yield* Effect.logInfo(`woke ${key} for ${batch.items.length} notices`);
       }
     }
     yield* wakeOnMessages;
@@ -476,6 +452,8 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       yield* Deferred.succeed(previous.done, emptyYield(false));
     }
     waiters.set(key, { ref, sinceMs: yield* Clock.currentTimeMillis, done });
+    // Whatever is due now comes as this call's result; anything later earns a new wake.
+    woken.delete(key);
     return yield* Deferred.await(done).pipe(
       Effect.timeoutOption(Duration.seconds(seconds)),
       Effect.map(Option.getOrElse(() => emptyYield(true))),
@@ -550,7 +528,6 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
           target: target.ref,
           followedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
           ...initialMemory(observation),
-          pending: null,
         });
         yield* persist;
         yield* Effect.logInfo(`follow ${key} started`);
