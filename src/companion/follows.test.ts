@@ -230,6 +230,60 @@ describe("yield", () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
+  it.effect(
+    "does not wake a follower whose turn ended asking the user, until the user replies",
+    () =>
+      Effect.gen(function* () {
+        const { follows, server } = yield* setup();
+        server.messages.get(follower)?.push({
+          id: "q1",
+          role: "assistant",
+          text: "Should I deploy now?",
+          runId: "run-f",
+          createdBy: "agent",
+          createdAt: at(0),
+        });
+        yield* follows.ingest(
+          "local",
+          shell(follower, { status: "completed", latestRunCompletedAt: at(0) }),
+        );
+        server.messages.get(target)?.push({
+          id: "m1",
+          role: "assistant",
+          text: "ALPHA",
+          runId: "run-1",
+          createdBy: "agent",
+          createdAt: at(1_000),
+        });
+        yield* follows.ingest(
+          "local",
+          shell(target, { status: "completed", latestRunCompletedAt: at(1_000) }),
+        );
+        yield* pass(20);
+        assert.equal(server.dispatched.length, 0);
+        // The user answers; that turn ends, and the wake goes out.
+        server.messages.get(follower)?.push({
+          id: "u1",
+          role: "user",
+          text: "yes",
+          runId: "run-g",
+          createdBy: "user",
+          createdAt: at(21_000),
+        });
+        yield* follows.ingest(
+          "local",
+          shell(follower, {
+            status: "completed",
+            latestRunCompletedAt: at(22_000),
+            latestUserMessageAt: at(21_000),
+            updatedAt: at(22_000),
+          }),
+        );
+        yield* pass(10);
+        assert.equal(server.dispatched.length, 1);
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
   it.effect("returns a message the user sent the waiting caller", () =>
     Effect.gen(function* () {
       const { follows, server } = yield* setup();

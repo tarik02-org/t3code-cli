@@ -341,3 +341,26 @@ export const batchRequestId = (requestIds: ReadonlyArray<string>) => {
   const digest = createHash("sha256").update(requestIds.toSorted().join("\n")).digest("hex");
   return `t3cli-companion:${digest}`;
 };
+
+/**
+ * Whether a message asks the reader something: a question mark in its last paragraph, outside
+ * URLs. A thread that ends its turn this way waits for the user though no request is pending.
+ */
+export function endsWithQuestion(text: string): boolean {
+  const paragraphs = text
+    .trim()
+    .split(/\n\s*\n/)
+    .filter((paragraph) => paragraph.trim().length > 0);
+  return (paragraphs.at(-1) ?? "").replaceAll(/https?:\/\/\S+/g, "").includes("?");
+}
+
+/**
+ * Whether a thread's latest message is its own question to the user that nobody has answered:
+ * waking it then would start a turn over the user's answer.
+ */
+export const awaitsUserReply = (
+  messages: ReadonlyArray<{ readonly role: string; readonly text: string }>,
+) => {
+  const last = messages.at(-1);
+  return last?.role === "assistant" && endsWithQuestion(last.text);
+};

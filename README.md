@@ -283,7 +283,7 @@ Answer a followed thread's question with `t3_pending_request { action: "respond"
 
 A completed turn that wrote no message of its own, such as a wake the agent answered with silence, is not reported rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread is reported too.
 
-Notices are batched per follower: a notice waits 3 seconds for others, and one `yield` returns them all. While the follower is in a turn outside `yield` (or has a queued message, or waits on its own question), the wake waits for that turn to end. A follower that only waits on its own subagents is between turns and is woken at once.
+Notices are batched per follower: a notice waits 3 seconds for others, and one `yield` returns them all. While the follower is in a turn outside `yield` (or has a queued message, or waits on its own question), the wake waits for that turn to end. It also waits while the follower's last turn ended asking the user something, by a pending question or in plain words, until the user replies: a wake then would start a turn over the user's answer. A follower that only waits on its own subagents is between turns and is woken at once.
 
 How it works:
 

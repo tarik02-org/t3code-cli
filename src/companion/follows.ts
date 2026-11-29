@@ -32,6 +32,7 @@ import {
   threadRefKey,
 } from "./store.ts";
 import {
+  awaitsUserReply,
   batchRequestId,
   batchWindowMs,
   currentNotice,
@@ -184,6 +185,8 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const retryAt = new Map<string, number>();
   const firstDueAt = new Map<string, number>();
   const woken = new Set<string>();
+  /** Whether a follower's latest message asks the user, by the row version it was read at. */
+  const askedUser = new Map<string, { readonly version: number; readonly awaits: boolean }>();
   const waiters = new Map<string, Waiter>();
   const environmentIds = new Map<string, string>();
 
@@ -421,6 +424,9 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         );
         continue;
       }
+      if (yield* awaitsUser(batch.follower, follower)) {
+        continue;
+      }
       const outcome = yield* wake(batch.follower, batch.items).pipe(
         Effect.catch((error) =>
           Effect.logWarning(`could not wake ${key}`, error).pipe(Effect.as("failed" as const)),
@@ -435,6 +441,39 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       }
     }
     yield* wakeOnMessages;
+  });
+
+  /**
+   * Whether the follower ended its turn asking the user something in plain words, with no answer
+   * yet: a wake would start a turn over the user's reply, so it waits for that reply. Read once
+   * per change of the follower's row.
+   */
+  const awaitsUser = Effect.fn("CompanionFollows.awaitsUser")(function* (
+    follower: ThreadRef,
+    entry: Seen | undefined,
+  ) {
+    const key = threadRefKey(follower);
+    const version =
+      entry !== undefined && "shell" in entry
+        ? DateTime.toEpochMillis(entry.shell.updatedAt)
+        : null;
+    const cached = askedUser.get(key);
+    if (version !== null && cached?.version === version) {
+      return cached.awaits;
+    }
+    const awaits = yield* environments.resolve(follower.environment).pipe(
+      Effect.flatMap((environment) =>
+        environment.orchestration.getThreadBoundedSnapshot(follower.threadId),
+      ),
+      Effect.map((snapshot) => awaitsUserReply(snapshot.projection.messages)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(`could not read the messages of ${key}`, cause).pipe(Effect.as(false)),
+      ),
+    );
+    if (version !== null) {
+      askedUser.set(key, { version, awaits });
+    }
+    return awaits;
   });
 
   /** Ends a waiting `yield` whose thread got a message: the caller should answer it. */

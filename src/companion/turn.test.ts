@@ -11,6 +11,7 @@ import {
   inTurn,
   type FollowMemory,
   initialMemory,
+  awaitsUserReply,
   buildNotice,
   nextStep,
   noticeRequestId,
@@ -377,5 +378,30 @@ describe("batching", () => {
     assert.equal(batchRequestId(["x", "y"]), batchRequestId(["y", "x"]));
     assert.notEqual(batchRequestId(["x", "y"]), batchRequestId(["x", "z"]));
     assert.isAtMost(batchRequestId(["x", "y"]).length, 256);
+  });
+});
+
+describe("awaitsUserReply", () => {
+  it("sees a thread that ended its turn asking the user", () => {
+    assert.isTrue(
+      awaitsUserReply([
+        { role: "user", text: "check the logs" },
+        { role: "assistant", text: "Found two causes.\n\nShould I fix both, or only the crash?" },
+      ]),
+    );
+  });
+
+  it("does not wait once the user answered, or on a statement, or on a URL's query", () => {
+    assert.isFalse(
+      awaitsUserReply([
+        { role: "assistant", text: "Fix both?" },
+        { role: "user", text: "yes" },
+      ]),
+    );
+    assert.isFalse(awaitsUserReply([{ role: "assistant", text: "Is it slow?\n\nIt was. Fixed." }]));
+    assert.isFalse(
+      awaitsUserReply([{ role: "assistant", text: "Done: https://example.com/pr?tab=checks" }]),
+    );
+    assert.isFalse(awaitsUserReply([]));
   });
 });
