@@ -14,6 +14,16 @@ import { CompanionFollows } from "./follows.ts";
 const reconnectDelay = Duration.seconds(5);
 
 /**
+ * Whether a snapshot item is the server's list of threads. It also sends project-metadata
+ * refreshes as snapshots, marked by `resolvedRepositoryIdentityRoots` and with no threads in
+ * them, which the web client merges into its projects only; read as a thread list, one would
+ * forget every thread.
+ */
+export const isThreadListSnapshot = (
+  item: Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>,
+) => item.resolvedRepositoryIdentityRoots === undefined;
+
+/**
  * Follows every environment's shell stream until interrupted, handing each thread row to the
  * follows. A (re)connect starts with a full snapshot, which brings every thread up to date, so a
  * turn that ended while the companion was away is seen then.
@@ -26,7 +36,9 @@ export const runCompanionWatcher = Effect.fn("runCompanionWatcher")(function* ()
     const handleItem = (item: OrchestrationV2ShellStreamItem) => {
       switch (item.kind) {
         case "snapshot":
-          return follows.snapshot(environment.name, item.snapshot);
+          return isThreadListSnapshot(item)
+            ? follows.snapshot(environment.name, item.snapshot)
+            : Effect.void;
         case "thread.updated":
           return follows.ingest(environment.name, item.thread);
         case "thread.removed":
