@@ -42,11 +42,14 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
 
   const watchShellSequence: Orchestration["watchShellSequence"] = () =>
     subscribeShell().pipe(
+      // `snapshot-required` answers only a resume with `httpSnapshotFallback`, which t3cli never asks for.
       Stream.filter(
         (
           item,
-        ): item is Exclude<OrchestrationV2ShellStreamItem, { readonly kind: "synchronized" }> =>
-          item.kind !== "synchronized",
+        ): item is Exclude<
+          OrchestrationV2ShellStreamItem,
+          { readonly kind: "synchronized" | "snapshot-required" }
+        > => item.kind !== "synchronized" && item.kind !== "snapshot-required",
       ),
       Stream.map((item) =>
         item.kind === "snapshot" ? item.snapshot.snapshotSequence : item.sequence,
