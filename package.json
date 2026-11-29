@@ -117,18 +117,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "^4.1.2",
-    "@napi-rs/keyring": "^2.1.1",
-    "effect": "^4.1.2",
-    "marked": "^15.0.12",
-    "marked-terminal": "^7.3.0",
-    "string-width": "^8.3.0",
-    "undici": "^8.12.1",
+    "@effect/platform-node": "^4.1.6",
+    "@napi-rs/keyring": "^2.1.2",
+    "effect": "^4.1.6",
+    "marked": "^18.3.0",
+    "marked-terminal": "^8.0.1",
+    "string-width": "^9.0.0",
+    "undici": "^8.14.0",
     "wrap-ansi": "^10.0.2"
   },
   "devDependencies": {
-    "@ast-grep/cli": "^0.50.0",
-    "@changesets/cli": "^3.0.3",
+    "@ast-grep/cli": "^0.51.3",
+    "@changesets/cli": "^3.1.0",
     "@effect/vitest": "catalog:",
     "@t3tools/client-runtime": "link:upstream-t3code/packages/client-runtime",
     "@t3tools/contracts": "workspace:*",

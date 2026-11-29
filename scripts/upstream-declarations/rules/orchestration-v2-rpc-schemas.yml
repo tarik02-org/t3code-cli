@@ -13,9 +13,9 @@ rewriters:
         selector: pair
     transform:
       INPUT_TYPE:
-        rewrite: { source: $INPUT, rewriters: [schema-reference, empty-struct] }
+        rewrite: { source: $INPUT, rewriters: [record, schema-reference, empty-struct] }
       OUTPUT_TYPE:
-        rewrite: { source: $OUTPUT, rewriters: [schema-reference, empty-struct] }
+        rewrite: { source: $OUTPUT, rewriters: [record, schema-reference, empty-struct] }
     fix: "readonly $METHOD: { readonly input: $INPUT_TYPE; readonly output: $OUTPUT_TYPE }"
   - id: schema-reference
     rule:
@@ -25,6 +25,10 @@ rewriters:
         inside:
           kind: call_expression
     fix: typeof $SCHEMA
+  - id: record
+    rule:
+      pattern: Schema.Record($KEY, $VALUE)
+    fix: ReturnType<typeof Schema.Record<typeof $KEY, typeof $VALUE>>
   - id: empty-struct
     rule:
       pattern: Schema.Struct({})

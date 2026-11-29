@@ -3,22 +3,23 @@ packages:
   - upstream-t3code/packages/client-runtime
   - upstream-t3code/packages/contracts
   - upstream-t3code/packages/effect-acp
+  - upstream-t3code/packages/issue-tracker-*
   - upstream-t3code/packages/provider-*
   - upstream-t3code/packages/secret-provider-*
   - upstream-t3code/packages/shared
   - upstream-t3code/packages/source-control-*
 
 catalog:
-  "@effect/graphql-generator": 4.1.2
-  "@effect/openapi-generator": 4.1.2
-  "@effect/platform-node": 4.1.2
-  "@effect/platform-node-shared": 4.1.2
-  "@effect/vitest": 4.1.2
+  "@effect/graphql-generator": 4.1.6
+  "@effect/openapi-generator": 4.1.6
+  "@effect/platform-node": 4.1.6
+  "@effect/platform-node-shared": 4.1.6
+  "@effect/vitest": 4.1.6
   "@noble/curves": 1.9.1
   "@noble/hashes": 1.8.0
-  "@pierre/diffs": 1.6.1
+  "@pierre/diffs": 1.7.0-beta.4
   "@types/node": 24.12.4
-  effect: 4.1.2
+  effect: 4.1.6
   jose: 6.2.2
   mdast-util-directive: 3.1.0
   micromark-extension-directive: 4.0.0
@@ -31,9 +32,12 @@ catalog:
   remark-parse: 11.0.0
   remark-rehype: 11.1.2
   unified: 11.0.5
-  vite: npm:@voidzero-dev/vite-plus-core@1.2.0
-  vite-plus: 1.2.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
   yaml: ^2.9.0
+  micromark-util-decode-string: 2.0.1
+  remark-cjk-friendly: 2.3.4
+  remark-cjk-friendly-gfm-strikethrough: 2.3.3
 
 onlyBuiltDependencies:
   - "@ast-grep/cli"
@@ -53,8 +57,10 @@ packageExtensions:
       vite-plus: "*"
 
 patchedDependencies:
-  "@effect/vitest@4.1.2": upstream-t3code/patches/@effect__vitest@4.1.2.patch
-  "@pierre/diffs@1.6.1": upstream-t3code/patches/@pierre%2Fdiffs@1.6.1.patch
+  "@effect/vitest@4.1.6": upstream-t3code/patches/@effect__vitest@4.1.6.patch
+  "@pierre/diffs@1.7.0-beta.4": upstream-t3code/patches/@pierre__diffs@1.7.0-beta.4.patch
+  "@effect/platform-node-shared@4.1.6": upstream-t3code/patches/@effect__platform-node-shared@4.1.6.patch
+  effect@4.1.6: upstream-t3code/patches/effect@4.1.6.patch
 
 # vite resolves to vite-plus-core, whose version is outside the vite ranges vitest declares.
 peerDependencyRules:
