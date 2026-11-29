@@ -3,6 +3,7 @@ import { Command } from "effect/cli";
 import { createActionCommand } from "./action.ts";
 import { askCommand } from "./ask.ts";
 import { createAuthCommand } from "./auth.ts";
+import { createCompanionCommand } from "./companion.ts";
 import { createEnvCommand } from "./env.ts";
 import { cliEnvironmentSetting } from "./env/flag.ts";
 import { createTerminalCommandGroup } from "./terminal.ts";
@@ -25,6 +26,7 @@ export function createCliCommand() {
       createActionCommand(),
       askCommand,
       createAuthCommand(),
+      createCompanionCommand(),
       createEnvCommand(),
       listThreadsCommand,
       createModelCommand(),

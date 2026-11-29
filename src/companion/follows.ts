@@ -1,0 +1,480 @@
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadShellSnapshot,
+} from "@t3tools/contracts";
+import { CommandId } from "@t3tools/contracts";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
+import * as Semaphore from "effect/Semaphore";
+
+import { makeMessageDispatchCommand } from "../application/thread-commands.ts";
+import { latestAssistantMessage, runAnswer, threadLastError } from "../domain/thread-lifecycle.ts";
+import { CompanionEnvironments } from "./environments.ts";
+import { CompanionInvalidRequestError } from "./error.ts";
+import { resolveFollowsFile } from "./paths.ts";
+import {
+  type Follow,
+  followKey,
+  loadFollows,
+  saveFollows,
+  type ThreadRef,
+  threadRefKey,
+} from "./store.ts";
+import {
+  currentNotice,
+  dueNotice,
+  formatNotice,
+  initialMemory,
+  type Notice,
+  noticeRequestId,
+  observeProjection,
+  observeThread,
+  rememberNotice,
+  type ThreadObservation,
+} from "./turn.ts";
+
+const tickInterval = Duration.seconds(2);
+/** How long a delivery that failed waits before it is tried again. */
+const retryDelay = Duration.seconds(30);
+const deliveryTimeout = Duration.seconds(30);
+
+export interface ThreadRefInput {
+  readonly threadId: string;
+  /** A stored t3cli environment name; the default environment when omitted. */
+  readonly environment?: string | undefined;
+}
+
+export interface FollowResult {
+  readonly target: ThreadRef;
+  readonly link: string;
+  /** Where the thread stands now: `busy` until its turn ends, which is when the notice comes. */
+  readonly state: ThreadObservation["kind"];
+  /** What stands now, when the turn already ended or a question is open: no notice repeats it. */
+  readonly current: string | null;
+}
+
+const questionText = (
+  projection: Parameters<typeof derivePendingThreadRequests>[0],
+  requestId: string,
+) => {
+  const requests = derivePendingThreadRequests(projection);
+  const input = requests.userInputs.find((candidate) => candidate.requestId === requestId);
+  if (input !== undefined) {
+    return input.questions
+      .map((question) => {
+        const options = question.options.map((option) => option.label).join(" / ");
+        return `${question.question}${options.length === 0 ? "" : ` [${options}]`}`;
+      })
+      .join("\n");
+  }
+  const approval = requests.approvals.find((candidate) => candidate.requestId === requestId);
+  return approval === undefined
+    ? null
+    : `approve ${approval.requestKind}${approval.detail === undefined ? "" : `: ${approval.detail}`}`;
+};
+
+const involves = (ref: ThreadRef) => (follow: Follow) =>
+  threadRefKey(follow.target) === threadRefKey(ref) ||
+  threadRefKey(follow.follower) === threadRefKey(ref);
+
+type Seen =
+  | { readonly shell: OrchestrationV2ThreadShell }
+  | { readonly observation: ThreadObservation };
+
+export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* () {
+  const environments = yield* CompanionEnvironments;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const file = yield* resolveFollowsFile();
+  const lock = yield* Semaphore.make(1);
+  const locked = Semaphore.withPermits(lock, 1);
+  const withPlatform = <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    self.pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    );
+
+  const follows = new Map<string, Follow>(
+    (yield* loadFollows(file)).map((follow) => [followKey(follow), follow]),
+  );
+  /**
+   * What is known of each thread, by thread ref key: its latest row, or for a thread the shell
+   * stream left out, what its projection showed.
+   */
+  const seen = new Map<string, Seen>();
+  const observe = (entry: Seen, nowMs: number) =>
+    "shell" in entry ? observeThread(entry.shell, nowMs) : entry.observation;
+  /** Deliveries that failed, by follow key, with when to try again. */
+  const retryAt = new Map<string, number>();
+  const environmentIds = new Map<string, string>();
+
+  yield* Effect.logInfo(`${follows.size} follows loaded from ${file}`);
+
+  const persist = Effect.suspend(() => saveFollows(file, [...follows.values()])).pipe(
+    withPlatform,
+    Effect.catchCause((cause) => Effect.logWarning("failed to save follows", cause)),
+  );
+
+  /** Ends the follows matching `drop`, saving once. */
+  const dropFollows = Effect.fn("CompanionFollows.dropFollows")(function* (
+    drop: (follow: Follow) => boolean,
+    reason: string,
+  ) {
+    const ended = [...follows.values()].filter(drop);
+    for (const follow of ended) {
+      follows.delete(followKey(follow));
+      yield* Effect.logInfo(`follow ${followKey(follow)} ended: ${reason}`);
+    }
+    if (ended.length > 0) {
+      yield* persist;
+    }
+    return ended.length;
+  });
+
+  /** A link T3 Code shows as a thread chip; the bare id when the server gave no id. */
+  const threadLink = Effect.fn("CompanionFollows.threadLink")(function* (ref: ThreadRef) {
+    let id = environmentIds.get(ref.environment);
+    id ??= yield* environments.resolve(ref.environment).pipe(
+      Effect.flatMap((environment) => environment.orchestration.getServerConfig()),
+      Effect.map((config) => config.environment.environmentId as string),
+      Effect.tap((found) => Effect.sync(() => environmentIds.set(ref.environment, found))),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(`could not read the id of environment ${ref.environment}`, cause).pipe(
+          Effect.as(undefined),
+        ),
+      ),
+    );
+    return id === undefined ? `thread ${ref.threadId}` : `<t3-thread://v2/${id}/${ref.threadId}>`;
+  });
+
+  /** The notice's message: the turn's answer, or what the open request asks. */
+  const noticeBody = Effect.fn("CompanionFollows.noticeBody")(function* (
+    target: ThreadRef,
+    notice: Notice,
+  ) {
+    const environment = yield* environments.resolve(target.environment);
+    const projection = (yield* environment.orchestration.getThreadBoundedSnapshot(target.threadId))
+      .projection;
+    const lastMessage = latestAssistantMessage(projection)?.text ?? "";
+    if (notice.key.field === "request") {
+      return questionText(projection, notice.key.id) ?? lastMessage;
+    }
+    const answer = runAnswer(projection, notice.key.id)?.text ?? lastMessage;
+    const error = threadLastError(projection);
+    return notice.tag === "FAILED" && error !== null ? `${error}\n\n${answer}` : answer;
+  });
+
+  const render = Effect.fn("CompanionFollows.render")(function* (
+    target: ThreadRef,
+    notice: Notice,
+  ) {
+    return formatNotice(notice, yield* threadLink(target), yield* noticeBody(target, notice));
+  });
+
+  /** Marks the delivery as begun, so an attempt cut short is checked before it repeats. */
+  const markPending = (key: string, requestId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const current = follows.get(key);
+        if (current !== undefined && current.pending !== requestId) {
+          follows.set(key, { ...current, pending: requestId });
+          yield* persist;
+        }
+      }),
+    );
+
+  const deliver = Effect.fn("CompanionFollows.deliver")(function* (follow: Follow, notice: Notice) {
+    const message = yield* render(follow.target, notice);
+    const environment = yield* environments.resolve(follow.follower.environment);
+    const requestId = noticeRequestId(follow.follower, follow.target, notice);
+    if (follow.pending === requestId) {
+      // An earlier attempt may have arrived before a crash, a restart or a timeout. The server
+      // dedups a request id only within one MCP session, and each run mints its own.
+      const recent = (yield* environment.orchestration.getThreadBoundedSnapshot(
+        follow.follower.threadId,
+      )).projection.messages;
+      if (recent.some((candidate) => candidate.text === message)) {
+        return "already" as const;
+      }
+    } else {
+      yield* markPending(followKey(follow), requestId);
+    }
+    if (Option.isSome(environment.agentSender)) {
+      yield* environment.agentSender.value.send({
+        threadId: follow.follower.threadId,
+        message,
+        requestId,
+      });
+      return "sent" as const;
+    }
+    // The server keeps a receipt per command id, so a repeated dispatch adds no second message.
+    const command = yield* makeMessageDispatchCommand({
+      threadId: follow.follower.threadId,
+      message,
+      mode: "queue",
+      author: { kind: "agent" },
+    }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+    yield* environment.orchestration.dispatch({ ...command, commandId: CommandId.make(requestId) });
+    return "sent" as const;
+  });
+
+  const tick = Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const due = yield* locked(
+      Effect.sync(() =>
+        [...follows.values()].flatMap((follow) => {
+          const entry = seen.get(threadRefKey(follow.target));
+          const key = followKey(follow);
+          if (entry === undefined || (retryAt.get(key) ?? 0) > nowMs) {
+            return [];
+          }
+          const notice = dueNotice(follow, observe(entry, nowMs));
+          return notice === null ? [] : [{ follow, notice }];
+        }),
+      ),
+    );
+    for (const { follow, notice } of due) {
+      const key = followKey(follow);
+      const outcome = yield* deliver(follow, notice).pipe(
+        Effect.timeout(deliveryTimeout),
+        Effect.catch((error) =>
+          Effect.logWarning(`could not deliver ${notice.tag} for ${key}`, error).pipe(
+            // T3 Code said no, such as to a deleted follower: trying again changes nothing.
+            Effect.as(
+              Predicate.isTagged(error, "CompanionAgentSendError") && error.refused
+                ? ("refused" as const)
+                : ("failed" as const),
+            ),
+          ),
+        ),
+      );
+      if (outcome === "failed") {
+        retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
+        continue;
+      }
+      retryAt.delete(key);
+      yield* locked(
+        Effect.gen(function* () {
+          const current = follows.get(key);
+          if (current === undefined) {
+            return;
+          }
+          follows.set(key, { ...current, ...rememberNotice(current, notice), pending: null });
+          yield* persist;
+        }),
+      );
+      if (outcome !== "refused") {
+        yield* Effect.logInfo(
+          `${outcome === "sent" ? "sent" : "found already delivered"} ${notice.tag} for ${key}`,
+        );
+      }
+    }
+  });
+
+  const canonical = Effect.fn("CompanionFollows.canonical")(function* (input: ThreadRefInput) {
+    const threadId = input.threadId.trim();
+    if (threadId.length === 0) {
+      return yield* new CompanionInvalidRequestError({ message: "a thread id is empty" });
+    }
+    const environment = yield* environments.resolve(input.environment);
+    return { environment, ref: { environment: environment.name, threadId } };
+  });
+
+  const follow = Effect.fn("CompanionFollows.follow")(function* (input: {
+    readonly follower: ThreadRefInput;
+    readonly target: ThreadRefInput;
+  }) {
+    const follower = yield* canonical(input.follower);
+    const target = yield* canonical(input.target);
+    if (threadRefKey(follower.ref) === threadRefKey(target.ref)) {
+      return yield* new CompanionInvalidRequestError({ message: "a thread cannot follow itself" });
+    }
+    const findThread = Effect.fn("CompanionFollows.findThread")(function* (
+      side: typeof follower,
+      role: string,
+    ) {
+      const projection = yield* side.environment.orchestration
+        .getThreadProjection(side.ref.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new CompanionInvalidRequestError({
+                message: `${role} thread ${side.ref.threadId} was not found in environment ${side.ref.environment}: ${cause.message}`,
+              }),
+          ),
+        );
+      const observation = observeProjection(projection);
+      if (observation.kind === "gone") {
+        return yield* new CompanionInvalidRequestError({
+          message: `${role} thread ${side.ref.threadId} is archived or deleted`,
+        });
+      }
+      return observation;
+    });
+    yield* findThread(follower, "follower");
+    const fromProjection = yield* findThread(target, "followed");
+    const nowMs = yield* Clock.currentTimeMillis;
+    const entry = seen.get(threadRefKey(target.ref));
+    const observation = entry === undefined ? fromProjection : observe(entry, nowMs);
+    const key = followKey({ follower: follower.ref, target: target.ref });
+
+    yield* locked(
+      Effect.gen(function* () {
+        if (!seen.has(threadRefKey(target.ref))) {
+          seen.set(threadRefKey(target.ref), { observation });
+        }
+        if (follows.has(key)) {
+          return;
+        }
+        follows.set(key, {
+          follower: follower.ref,
+          target: target.ref,
+          followedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+          ...initialMemory(observation),
+          pending: null,
+        });
+        yield* persist;
+        yield* Effect.logInfo(`follow ${key} started`);
+      }),
+    );
+
+    const known = currentNotice(observation);
+    return {
+      target: target.ref,
+      link: yield* threadLink(target.ref),
+      state: observation.kind,
+      current: known === null ? null : yield* render(target.ref, known),
+    } satisfies FollowResult;
+  });
+
+  const unfollow = Effect.fn("CompanionFollows.unfollow")(function* (input: {
+    readonly follower: ThreadRefInput;
+    /** Without a target, ends every follow of the follower. */
+    readonly target: ThreadRefInput | undefined;
+  }) {
+    const follower = (yield* canonical(input.follower)).ref;
+    const target = input.target === undefined ? undefined : (yield* canonical(input.target)).ref;
+    return yield* locked(
+      dropFollows(
+        (candidate) =>
+          threadRefKey(candidate.follower) === threadRefKey(follower) &&
+          (target === undefined || threadRefKey(candidate.target) === threadRefKey(target)),
+        "unfollowed",
+      ),
+    );
+  });
+
+  /** Reads a followed thread the shell stream left out. */
+  const readLeftOut = Effect.fn("CompanionFollows.readLeftOut")(function* (ref: ThreadRef) {
+    const environment = yield* environments.resolve(ref.environment);
+    const observation = observeProjection(
+      yield* environment.orchestration.getThreadProjection(ref.threadId),
+    );
+    yield* locked(
+      Effect.gen(function* () {
+        if (observation.kind === "gone") {
+          yield* dropFollows(involves(ref), `thread ${ref.threadId} was archived or deleted`);
+          return;
+        }
+        // A row that arrived meanwhile is newer.
+        if (!seen.has(threadRefKey(ref))) {
+          seen.set(threadRefKey(ref), { observation });
+        }
+      }),
+    );
+  });
+
+  const snapshot = Effect.fn("CompanionFollows.snapshot")(function* (
+    environment: string,
+    list: OrchestrationV2ThreadShellSnapshot,
+  ) {
+    const leftOut = yield* locked(
+      Effect.gen(function* () {
+        for (const key of seen.keys()) {
+          if (key.startsWith(`${environment}|`)) {
+            seen.delete(key);
+          }
+        }
+        for (const shell of list.threads) {
+          seen.set(threadRefKey({ environment, threadId: shell.id }), { shell });
+        }
+        for (const shell of list.archivedThreads) {
+          yield* dropFollows(
+            involves({ environment, threadId: shell.id }),
+            `thread ${shell.id} was archived`,
+          );
+        }
+        return [...follows.values()]
+          .map((candidate) => candidate.target)
+          .filter((ref) => ref.environment === environment && !seen.has(threadRefKey(ref)));
+      }),
+    );
+    yield* Effect.forEach(
+      leftOut,
+      (ref) =>
+        readLeftOut(ref).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(`could not read followed thread ${threadRefKey(ref)}`, cause),
+          ),
+        ),
+      { discard: true },
+    );
+  });
+
+  const ingest = (environment: string, shell: OrchestrationV2ThreadShell) =>
+    locked(
+      Effect.gen(function* () {
+        const ref = { environment, threadId: shell.id };
+        if (shell.archivedAt !== null || shell.deletedAt !== null) {
+          seen.delete(threadRefKey(ref));
+          yield* dropFollows(involves(ref), `thread ${shell.id} was archived or deleted`);
+          return;
+        }
+        seen.set(threadRefKey(ref), { shell });
+      }),
+    );
+
+  const forget = (environment: string, threadId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const ref = { environment, threadId };
+        seen.delete(threadRefKey(ref));
+        yield* dropFollows(involves(ref), `thread ${threadId} was removed`);
+      }),
+    );
+
+  const run = tick.pipe(
+    Effect.catchCause((cause) => Effect.logWarning("follow check failed", cause)),
+    Effect.andThen(Effect.sleep(tickInterval)),
+    Effect.forever,
+  );
+
+  return {
+    follow,
+    unfollow,
+    /** Takes an environment's thread list, which leaves out older settled threads. */
+    snapshot,
+    ingest,
+    forget,
+    /** Delivers due notices until interrupted. */
+    run,
+  };
+});
+
+export class CompanionFollows extends Context.Service<
+  CompanionFollows,
+  Effect.Success<ReturnType<typeof makeCompanionFollows>>
+>()("t3cli/companion/CompanionFollows") {}
+
+export const CompanionFollowsLive = Layer.effect(CompanionFollows, makeCompanionFollows());

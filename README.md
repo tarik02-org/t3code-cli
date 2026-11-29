@@ -240,6 +240,38 @@ t3cli thread delete [--thread <id>] [--yes] # Delete thread
 t3cli thread callback --from <id>           # Notify another thread on completion
 ```
 
+### Companion: wake a thread when a thread it follows ends its turn
+
+T3 Code wakes a parent when a `delegate_task` child finishes, but not for threads started with `t3_thread_launch` or by another thread; `t3_thread_wait` blocks instead. The companion does the `delegate_task` wake for any thread. It is a small daemon with an MCP endpoint:
+
+```sh
+t3cli companion run [--port 47731] [--log-file <path>]
+```
+
+Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your agent harness. It has two tools:
+
+- `follow({ callerThreadId, threadId, callerEnvironment?, environment? })`: `callerThreadId` is your own thread (`T3CODE_THREAD_ID`). The result says where the followed thread stands now; if its turn already ended or a question is open, `current` carries that message.
+- `unfollow({ callerThreadId, threadId?, ... })`: stop following one thread, or all of them.
+
+Each time a followed thread's turn ends, or it stops on a pending question or approval, the companion sends the follower one message, queued as its next turn (`t3_thread_send` with `mode: "queue"`):
+
+```text
+DONE <t3-thread://v2/<env>/<thread>>: <its last assistant message, cut at 4000 characters>
+FAILED <link>: <the error and its last message>
+ASKS <link>: <the questions or the approval it waits on>
+```
+
+An interrupted turn is `DONE <link> (interrupted): …`. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread sends one message too.
+
+How it works:
+
+- It connects to every stored t3cli environment (`t3cli env list`) and reads each server's shell stream, the one the web app reads. A turn counts as ended once the thread has no active run, no queued message and no awaited subagent for 5 seconds, so a queued follow-up does not produce a message.
+- Follows and the last turn and request reported for each are saved in `companion-follows.json` in `%LOCALAPPDATA%\t3cli` on Windows, `$XDG_STATE_HOME/t3cli` (default `~/.local/state/t3cli`) elsewhere, or `T3CLI_COMPANION_STATE_DIR`. A turn that ended while the companion was down is reported when it starts again; one already reported is not. A delivery cut short by a crash is checked against the follower's messages before it is retried.
+- On an environment whose T3 home is on this machine, messages go through the server's own MCP endpoint and show as from an agent. Elsewhere they are dispatched over the websocket and show as from the user.
+- The follower and the followed thread may live in different environments, as long as t3cli is paired with both (`environment` / `callerEnvironment` name them; the default environment otherwise). Threads are not followed automatically: call `follow` after launching or messaging one.
+
+Run it under your service manager or in a T3 Code terminal; it stops with the process.
+
 ## Action Commands
 
 Project-defined toolbar actions are exposed as `t3cli action`.
