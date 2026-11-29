@@ -10,6 +10,7 @@ import {
   type FollowMemory,
   formatNotice,
   initialMemory,
+  noticeBody,
   noticeRequestId,
   noticeTextLength,
   observeProjection,
@@ -268,5 +269,57 @@ describe("observeProjection", () => {
         .kind,
       "gone",
     );
+  });
+});
+
+const runNotice = (status: string, tag: "DONE" | "FAILED" = "DONE") =>
+  ({ tag, key: { field: "run", id: "run-2", status } }) as const;
+
+describe("noticeBody", () => {
+  const thread = {
+    answer: undefined,
+    lastMessage: "the previous turn's answer",
+    question: null,
+    error: null,
+  };
+
+  it("uses the turn's own answer", () => {
+    assert.equal(
+      noticeBody(runNotice("completed"), { ...thread, answer: "new" }, "delivery"),
+      "new",
+    );
+  });
+
+  it("skips a completed turn without its own answer instead of repeating the previous one", () => {
+    assert.isNull(noticeBody(runNotice("completed"), thread, "delivery"));
+    assert.equal(noticeBody(runNotice("interrupted"), thread, "delivery"), "");
+    assert.equal(
+      noticeBody(runNotice("completed"), thread, "status"),
+      "the previous turn's answer",
+    );
+  });
+
+  it("leads a failure with its error", () => {
+    assert.equal(
+      noticeBody(
+        runNotice("failed", "FAILED"),
+        { ...thread, error: "boom", answer: "partial" },
+        "delivery",
+      ),
+      "boom\n\npartial",
+    );
+    assert.equal(
+      noticeBody(runNotice("failed", "FAILED"), { ...thread, error: "boom" }, "delivery"),
+      "boom",
+    );
+  });
+
+  it("asks with the question, else the last message", () => {
+    const ask = { tag: "ASKS", key: { field: "request", id: "req-1" } } as const;
+    assert.equal(
+      noticeBody(ask, { ...thread, question: "Red or Blue?" }, "delivery"),
+      "Red or Blue?",
+    );
+    assert.equal(noticeBody(ask, thread, "delivery"), "the previous turn's answer");
   });
 });

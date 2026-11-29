@@ -184,6 +184,37 @@ const trimText = (text: string) => {
     : `${trimmed.slice(0, noticeTextLength).trimEnd()}… [cut; read the thread for the rest]`;
 };
 
+/**
+ * What a notice says. A turn's own answer only: a turn that ends without one, such as a wake
+ * the agent answered with silence, would otherwise repeat the previous turn's message, so a
+ * completed one is not delivered at all. `status` mode, for a follow's first reply, falls back
+ * to the thread's latest message to say where it stands.
+ */
+export function noticeBody(
+  notice: Notice,
+  thread: {
+    readonly answer: string | undefined;
+    readonly lastMessage: string | undefined;
+    readonly question: string | null;
+    readonly error: string | null;
+  },
+  mode: "delivery" | "status",
+): string | null {
+  if (notice.key.field === "request") {
+    return thread.question ?? thread.lastMessage ?? "";
+  }
+  const answer = thread.answer ?? (mode === "status" ? thread.lastMessage : undefined);
+  if (notice.tag === "FAILED") {
+    return [thread.error, answer]
+      .filter((part) => part !== null && part !== undefined)
+      .join("\n\n");
+  }
+  if (answer === undefined) {
+    return notice.key.status === "completed" || notice.key.status === "idle" ? null : "";
+  }
+  return answer;
+}
+
 /** Run outcomes other than completed and failed, which a DONE names. */
 const statusNote = (notice: Notice) =>
   notice.key.field === "run" &&

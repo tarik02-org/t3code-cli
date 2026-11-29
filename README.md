@@ -256,12 +256,12 @@ Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your
 Each time a followed thread's turn ends, or it stops on a pending question or approval, the companion sends the follower one message, queued as its next turn (`t3_thread_send` with `mode: "queue"`):
 
 ```text
-DONE <t3-thread://v2/<env>/<thread>>: <its last assistant message, cut at 4000 characters>
+DONE <t3-thread://v2/<env>/<thread>>: <the turn's last assistant message, cut at 4000 characters>
 FAILED <link>: <the error and its last message>
 ASKS <link>: <the questions or the approval it waits on>
 ```
 
-An interrupted turn is `DONE <link> (interrupted): …`. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread sends one message too.
+An interrupted turn is `DONE <link> (interrupted): …`. A completed turn that wrote no message of its own, such as a wake the agent answered with silence, sends nothing rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread sends one message too.
 
 How it works:
 

@@ -34,6 +34,7 @@ import {
   currentNotice,
   dueNotice,
   formatNotice,
+  noticeBody,
   initialMemory,
   type Notice,
   noticeRequestId,
@@ -86,6 +87,12 @@ const questionText = (
 const involves = (ref: ThreadRef) => (follow: Follow) =>
   threadRefKey(follow.target) === threadRefKey(ref) ||
   threadRefKey(follow.follower) === threadRefKey(ref);
+
+const outcomeWords = {
+  sent: "sent",
+  already: "found already delivered",
+  skipped: "skipped, no message of its own,",
+} as const;
 
 type Seen =
   | { readonly shell: OrchestrationV2ThreadShell }
@@ -175,28 +182,26 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     return id === undefined ? `thread ${ref.threadId}` : `<t3-thread://v2/${id}/${ref.threadId}>`;
   });
 
-  /** The notice's message: the turn's answer, or what the open request asks. */
-  const noticeBody = Effect.fn("CompanionFollows.noticeBody")(function* (
+  /** The notice's message, or null when it is not worth sending; see {@link noticeBody}. */
+  const render = Effect.fn("CompanionFollows.render")(function* (
     target: ThreadRef,
     notice: Notice,
+    mode: "delivery" | "status",
   ) {
     const environment = yield* environments.resolve(target.environment);
     const projection = (yield* environment.orchestration.getThreadBoundedSnapshot(target.threadId))
       .projection;
-    const lastMessage = latestAssistantMessage(projection)?.text ?? "";
-    if (notice.key.field === "request") {
-      return questionText(projection, notice.key.id) ?? lastMessage;
-    }
-    const answer = runAnswer(projection, notice.key.id)?.text ?? lastMessage;
-    const error = threadLastError(projection);
-    return notice.tag === "FAILED" && error !== null ? `${error}\n\n${answer}` : answer;
-  });
-
-  const render = Effect.fn("CompanionFollows.render")(function* (
-    target: ThreadRef,
-    notice: Notice,
-  ) {
-    return formatNotice(notice, yield* threadLink(target), yield* noticeBody(target, notice));
+    const body = noticeBody(
+      notice,
+      {
+        answer: notice.key.field === "run" ? runAnswer(projection, notice.key.id)?.text : undefined,
+        lastMessage: latestAssistantMessage(projection)?.text,
+        question: notice.key.field === "request" ? questionText(projection, notice.key.id) : null,
+        error: threadLastError(projection),
+      },
+      mode,
+    );
+    return body === null ? null : formatNotice(notice, yield* threadLink(target), body);
   });
 
   /** Marks the delivery as begun, so an attempt cut short is checked before it repeats. */
@@ -212,7 +217,10 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     );
 
   const deliver = Effect.fn("CompanionFollows.deliver")(function* (follow: Follow, notice: Notice) {
-    const message = yield* render(follow.target, notice);
+    const message = yield* render(follow.target, notice, "delivery");
+    if (message === null) {
+      return "skipped" as const;
+    }
     const environment = yield* environments.resolve(follow.follower.environment);
     const requestId = noticeRequestId(follow.follower, follow.target, notice);
     // The server dedups a request id only within one MCP session, and each run mints its own, so
@@ -296,9 +304,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         }),
       );
       if (outcome !== "refused") {
-        yield* Effect.logInfo(
-          `${outcome === "sent" ? "sent" : "found already delivered"} ${notice.tag} for ${key}`,
-        );
+        yield* Effect.logInfo(`${outcomeWords[outcome]} ${notice.tag} for ${key}`);
       }
     }
   });
@@ -375,7 +381,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       target: target.ref,
       link: yield* threadLink(target.ref),
       state: observation.kind,
-      current: known === null ? null : yield* render(target.ref, known),
+      current: known === null ? null : yield* render(target.ref, known, "status"),
     } satisfies FollowResult;
   });
 
