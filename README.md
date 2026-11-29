@@ -224,6 +224,7 @@ in JSON output. Pass the returned `beforeCursor` to `--before-cursor` for the ne
 t3cli thread archive [--thread <id>]        # Archive thread
 t3cli thread approve --request <id>         # Approve request
 t3cli thread interrupt [--thread <id>]      # Interrupt running run
+t3cli thread disconnect [--thread <id>] [--continue]  # Drop the agent session; the next turn starts a fresh agent process
 t3cli thread queue list [--thread <id>]     # Messages queued behind the running run
 t3cli thread queue cancel|edit|move|steer <run-id>  # Manage a queued message
 t3cli thread pin [--thread <id>]            # Pin thread
@@ -239,6 +240,8 @@ t3cli thread unarchive [--thread <id>]      # Unarchive thread
 t3cli thread delete [--thread <id>] [--yes] # Delete thread
 t3cli thread callback --from <id>           # Notify another thread on completion
 ```
+
+`thread disconnect` does what T3 Code's "Disconnect agent session" does: the thread's next turn starts a fresh agent process, which loads its MCP servers and tools anew, with the thread's history intact. `--continue` also sends T3 Code's Resume message, `Continue where you left off.`, so the thread goes on by itself on the new session. If a run is in flight, that run ends with its session and the message is queued behind it beforehand, so a thread can disconnect itself: `t3cli thread disconnect --continue` from inside its own turn. Without `--continue`, disconnecting the calling thread needs `--force`.
 
 ### Companion: wake a thread when a thread it follows ends its turn
 

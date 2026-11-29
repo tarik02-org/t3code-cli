@@ -27,6 +27,14 @@ import type { ThreadSearchResult, ThreadShow, ThreadTranscript } from "./threads
 
 export type DispatchResult = OrchestrationV2DispatchCommandResult;
 
+export type DisconnectThreadResult = {
+  readonly threadId: string;
+  /** Empty when the thread had no live agent session. */
+  readonly detachedProviderSessionIds: ReadonlyArray<string>;
+  /** How the Resume message went: queued behind the run in flight, or started a turn. */
+  readonly continued: "queued" | "started" | null;
+};
+
 export type StartThreadInput = {
   readonly projectRef?: string;
   readonly message: string;
@@ -306,6 +314,15 @@ export type T3ThreadApplicationService = {
   readonly interruptThread: (
     threadId: string,
   ) => Effect.Effect<DispatchResult | undefined, ApplicationError>;
+  /**
+   * Drops the thread's agent session, so its next turn starts a fresh agent process that loads its
+   * MCP servers and tools anew; the history stays. With `continue`, also sends T3 Code's Resume
+   * message, so the thread goes on by itself on the new session.
+   */
+  readonly disconnectThread: (input: {
+    readonly threadId: string;
+    readonly continue?: boolean;
+  }) => Effect.Effect<DisconnectThreadResult, ApplicationError>;
   /** Stops `runId` only while it is still live. */
   readonly interruptThreadRun: (
     threadId: string,
