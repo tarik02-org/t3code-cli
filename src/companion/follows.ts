@@ -31,8 +31,14 @@ import {
   threadRefKey,
 } from "./store.ts";
 import {
+  batchRequestId,
+  batchWindowMs,
+  combineNotices,
+  copiesOf,
   currentNotice,
+  deliveredBefore,
   dueNotice,
+  inTurn,
   formatNotice,
   noticeBody,
   initialMemory,
@@ -45,6 +51,8 @@ import {
 } from "./turn.ts";
 
 const tickInterval = Duration.seconds(2);
+/** How long after a send a follower is left alone, until its row shows the turn it started. */
+const sentCooldown = Duration.seconds(10);
 /** How long a delivery that failed waits before it is tried again. */
 const retryDelay = Duration.seconds(30);
 const deliveryTimeout = Duration.seconds(30);
@@ -94,6 +102,11 @@ const outcomeWords = {
   skipped: "skipped, no message of its own,",
 } as const;
 
+interface DueItem {
+  readonly follow: Follow;
+  readonly notice: Notice;
+}
+
 type Seen =
   | { readonly shell: OrchestrationV2ThreadShell }
   | { readonly observation: ThreadObservation };
@@ -139,8 +152,11 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const seen = new Map<string, Seen>();
   const observe = (entry: Seen, nowMs: number) =>
     "shell" in entry ? observeThread(entry.shell, nowMs) : entry.observation;
-  /** Deliveries that failed, by follow key, with when to try again. */
+  // By follower thread ref key: when a failed delivery is tried again, when its oldest held
+  // notice became due, and when it was last sent a message.
   const retryAt = new Map<string, number>();
+  const firstDueAt = new Map<string, number>();
+  const sentAt = new Map<string, number>();
   const environmentIds = new Map<string, string>();
 
   yield* Effect.logInfo(`${follows.size} follows loaded from ${file}`);
@@ -216,95 +232,164 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
       }),
     );
 
-  const deliver = Effect.fn("CompanionFollows.deliver")(function* (follow: Follow, notice: Notice) {
-    const message = yield* render(follow.target, notice, "delivery");
-    if (message === null) {
-      return "skipped" as const;
+  /** Records a notice as told, however it ended. */
+  const settle = Effect.fn("CompanionFollows.settle")(function* (
+    item: DueItem,
+    outcome: keyof typeof outcomeWords | "refused",
+  ) {
+    const key = followKey(item.follow);
+    yield* locked(
+      Effect.gen(function* () {
+        const current = follows.get(key);
+        if (current === undefined) {
+          return;
+        }
+        follows.set(key, { ...current, ...rememberNotice(current, item.notice), pending: null });
+        yield* persist;
+      }),
+    );
+    if (outcome !== "refused") {
+      yield* Effect.logInfo(`${outcomeWords[outcome]} ${item.notice.tag} for ${key}`);
     }
-    const environment = yield* environments.resolve(follow.follower.environment);
-    const requestId = noticeRequestId(follow.follower, follow.target, notice);
-    // The server dedups a request id only within one MCP session, and each run mints its own, so
-    // an attempt cut short by a crash, a restart or a timeout is looked for in the follower.
-    // Two turns can end with the same text, so only a copy the follower lacked before counts.
-    const copies = (yield* environment.orchestration.getThreadBoundedSnapshot(
-      follow.follower.threadId,
-    )).projection.messages
-      .filter((candidate) => candidate.text === message)
-      .map((candidate) => candidate.id as string);
-    if (follow.pending?.requestId === requestId) {
-      const earlier = new Set(follow.pending.earlier);
-      if (copies.some((id) => !earlier.has(id))) {
-        return "already" as const;
-      }
-    } else {
-      yield* markPending(followKey(follow), { requestId, earlier: copies });
-    }
+  });
+
+  const send = Effect.fn("CompanionFollows.send")(function* (
+    follower: ThreadRef,
+    message: string,
+    requestId: string,
+  ) {
+    const environment = yield* environments.resolve(follower.environment);
     if (Option.isSome(environment.agentSender)) {
       yield* environment.agentSender.value.send({
-        threadId: follow.follower.threadId,
+        threadId: follower.threadId,
         message,
         requestId,
       });
-      return "sent" as const;
+      return;
     }
     // The server keeps a receipt per command id, so a repeated dispatch adds no second message.
     const command = yield* makeMessageDispatchCommand({
-      threadId: follow.follower.threadId,
+      threadId: follower.threadId,
       message,
       mode: "queue",
       author: { kind: "agent" },
     }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
     yield* environment.orchestration.dispatch({ ...command, commandId: CommandId.make(requestId) });
-    return "sent" as const;
+  });
+
+  /**
+   * Sends a follower every notice it is owed as one message. Returns false when the send failed
+   * and should be tried again.
+   */
+  const deliverBatch = Effect.fn("CompanionFollows.deliverBatch")(function* (
+    follower: ThreadRef,
+    items: ReadonlyArray<DueItem>,
+  ) {
+    const environment = yield* environments.resolve(follower.environment);
+    // The server dedups a request id only within one MCP session, and each run mints its own, so
+    // an attempt cut short by a crash, a restart or a timeout is looked for in the follower.
+    const messages = (yield* environment.orchestration.getThreadBoundedSnapshot(
+      follower.threadId,
+    )).projection.messages.map((message) => ({ id: message.id as string, text: message.text }));
+    const toSend: Array<{ readonly item: DueItem; readonly block: string; readonly id: string }> =
+      [];
+    for (const item of items) {
+      const block = yield* render(item.follow.target, item.notice, "delivery");
+      if (block === null) {
+        yield* settle(item, "skipped");
+        continue;
+      }
+      const id = noticeRequestId(item.follow.follower, item.follow.target, item.notice);
+      const copies = copiesOf(block, messages);
+      const pending = item.follow.pending;
+      if (pending?.requestId === id) {
+        if (deliveredBefore(copies, pending.earlier)) {
+          yield* settle(item, "already");
+          continue;
+        }
+      } else {
+        yield* markPending(followKey(item.follow), { requestId: id, earlier: copies });
+      }
+      toSend.push({ item, block, id });
+    }
+    if (toSend.length === 0) {
+      return true;
+    }
+    const outcome = yield* send(
+      follower,
+      combineNotices(toSend.map((entry) => entry.block)),
+      batchRequestId(toSend.map((entry) => entry.id)),
+    ).pipe(
+      Effect.timeout(deliveryTimeout),
+      Effect.as("sent" as const),
+      Effect.catch((error) =>
+        Effect.logWarning(`could not deliver to ${threadRefKey(follower)}`, error).pipe(
+          // T3 Code said no, such as to a deleted follower: trying again changes nothing.
+          Effect.as(
+            Predicate.isTagged(error, "CompanionAgentSendError") && error.refused
+              ? ("refused" as const)
+              : ("failed" as const),
+          ),
+        ),
+      ),
+    );
+    if (outcome === "failed") {
+      return false;
+    }
+    for (const entry of toSend) {
+      yield* settle(entry.item, outcome);
+    }
+    return true;
   });
 
   const tick = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
-    const due = yield* locked(
-      Effect.sync(() =>
-        [...follows.values()].flatMap((follow) => {
+    const batches = yield* locked(
+      Effect.sync(() => {
+        const byFollower = new Map<string, { follower: ThreadRef; items: Array<DueItem> }>();
+        for (const follow of follows.values()) {
           const entry = seen.get(threadRefKey(follow.target));
-          const key = followKey(follow);
-          if (entry === undefined || (retryAt.get(key) ?? 0) > nowMs) {
-            return [];
+          const notice = entry === undefined ? null : dueNotice(follow, observe(entry, nowMs));
+          if (notice === null) {
+            continue;
           }
-          const notice = dueNotice(follow, observe(entry, nowMs));
-          return notice === null ? [] : [{ follow, notice }];
-        }),
-      ),
+          const key = threadRefKey(follow.follower);
+          const batch = byFollower.get(key) ?? { follower: follow.follower, items: [] };
+          batch.items.push({ follow, notice });
+          byFollower.set(key, batch);
+        }
+        return byFollower;
+      }),
     );
-    for (const { follow, notice } of due) {
-      const key = followKey(follow);
-      const outcome = yield* deliver(follow, notice).pipe(
-        Effect.timeout(deliveryTimeout),
-        Effect.catch((error) =>
-          Effect.logWarning(`could not deliver ${notice.tag} for ${key}`, error).pipe(
-            // T3 Code said no, such as to a deleted follower: trying again changes nothing.
-            Effect.as(
-              Predicate.isTagged(error, "CompanionAgentSendError") && error.refused
-                ? ("refused" as const)
-                : ("failed" as const),
-            ),
-          ),
-        ),
-      );
-      if (outcome === "failed") {
-        retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
+    for (const key of firstDueAt.keys()) {
+      if (!batches.has(key)) {
+        firstDueAt.delete(key);
+      }
+    }
+    for (const [key, batch] of batches) {
+      const firstMs = firstDueAt.get(key) ?? nowMs;
+      firstDueAt.set(key, firstMs);
+      const follower = seen.get(key);
+      if (
+        nowMs - firstMs < batchWindowMs ||
+        (retryAt.get(key) ?? 0) > nowMs ||
+        // Our last message may not show in the follower's row yet.
+        nowMs - (sentAt.get(key) ?? 0) < Duration.toMillis(sentCooldown) ||
+        (follower !== undefined && "shell" in follower && inTurn(follower.shell, nowMs))
+      ) {
         continue;
       }
-      retryAt.delete(key);
-      yield* locked(
-        Effect.gen(function* () {
-          const current = follows.get(key);
-          if (current === undefined) {
-            return;
-          }
-          follows.set(key, { ...current, ...rememberNotice(current, notice), pending: null });
-          yield* persist;
-        }),
+      const delivered = yield* deliverBatch(batch.follower, batch.items).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(`could not deliver to ${key}`, error).pipe(Effect.as(false)),
+        ),
       );
-      if (outcome !== "refused") {
-        yield* Effect.logInfo(`${outcomeWords[outcome]} ${notice.tag} for ${key}`);
+      if (delivered) {
+        retryAt.delete(key);
+        firstDueAt.delete(key);
+        sentAt.set(key, nowMs);
+      } else {
+        retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
       }
     }
   });

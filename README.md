@@ -263,6 +263,8 @@ ASKS <link>: <the questions or the approval it waits on>
 
 An interrupted turn is `DONE <link> (interrupted): …`. A completed turn that wrote no message of its own, such as a wake the agent answered with silence, sends nothing rather than repeat the previous turn's message. A follow lasts until `unfollow` or until either thread is archived or deleted; every later turn of the followed thread sends one message too.
 
+Notices are batched per follower: one message carries a block per thread. A notice waits 3 seconds for others, and while the follower is in a turn (or has a queued message, or waits on its own question) every notice is held and sent together right after that turn ends. A follower that only waits on its own subagents is between turns and is told at once.
+
 How it works:
 
 - It connects to every stored t3cli environment (`t3cli env list`) and reads each server's shell stream, the one the web app reads. A turn counts as ended once the thread has no active run, no queued message and no awaited subagent for 5 seconds, so a queued follow-up does not produce a message.

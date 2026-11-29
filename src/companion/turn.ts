@@ -251,3 +251,46 @@ export const currentNotice = (observation: ThreadObservation): Notice | null =>
     { lastRunId: null, lastRequestId: null },
     observation.kind === "ended" ? { ...observation, settled: true } : observation,
   );
+
+/**
+ * How long a follower's first due notice waits for others, so turns that end close together
+ * arrive as one message.
+ */
+export const batchWindowMs = 3_000;
+
+/**
+ * Whether a follower is in a turn or about to start one, so a notice sent now would queue as a
+ * separate turn behind it; it is held and joins the next batch instead. Awaited subagents do not
+ * count: a coordinator with delegates out is between turns and must still be told.
+ */
+export const inTurn = (shell: OrchestrationV2ThreadShell, nowMs: number) =>
+  (shell.activityRunStatus !== null && shell.activityRunStatus !== undefined) ||
+  activeStatuses.has(shell.status) ||
+  shell.pendingRuntimeRequest !== null ||
+  hasQueuedTurnStart(shell, nowMs);
+
+/** One message for every notice a follower is owed, a block per thread. */
+export const combineNotices = (blocks: ReadonlyArray<string>) => blocks.join("\n\n");
+
+/** The follower's messages that carry a notice's block, alone or in a batch. */
+export const copiesOf = (
+  block: string,
+  messages: ReadonlyArray<{ readonly id: string; readonly text: string }>,
+) => messages.filter((message) => message.text.includes(block)).map((message) => message.id);
+
+/**
+ * Whether an attempt cut short still delivered a notice: a message carries its block that the
+ * follower lacked when the attempt began. Two turns can end with the same text, and a copy from
+ * before the attempt is the earlier turn's.
+ */
+export const deliveredBefore = (copies: ReadonlyArray<string>, earlier: ReadonlyArray<string>) =>
+  copies.some((id) => !earlier.includes(id));
+
+/** Names a batch for the server; a batch of one keeps its notice's name. */
+export const batchRequestId = (requestIds: ReadonlyArray<string>) => {
+  if (requestIds.length === 1 && requestIds[0] !== undefined) {
+    return requestIds[0];
+  }
+  const digest = createHash("sha256").update(requestIds.toSorted().join("\n")).digest("hex");
+  return `t3cli-companion:${digest}`;
+};

@@ -6,7 +6,12 @@ import { type OrchestrationV2ThreadShell, RunId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  batchRequestId,
+  combineNotices,
+  copiesOf,
+  deliveredBefore,
   dueNotice,
+  inTurn,
   type FollowMemory,
   formatNotice,
   initialMemory,
@@ -321,5 +326,54 @@ describe("noticeBody", () => {
       "Red or Blue?",
     );
     assert.equal(noticeBody(ask, thread, "delivery"), "the previous turn's answer");
+  });
+});
+
+describe("batching", () => {
+  it("holds notices while the follower is in a turn, not while it only awaits a subagent", () => {
+    assert.isTrue(inTurn(shell({ status: "running" }), later));
+    assert.isTrue(inTurn(shell({ activityRunStatus: "starting" }), later));
+    assert.isTrue(inTurn(shell({ pendingRuntimeRequest: request("req-1") }), later));
+    // Its own queued message, or ours, that no run has picked up yet.
+    assert.isTrue(inTurn(shell({ latestUserMessageAt: at(endedAt + 1) }), later));
+    assert.isFalse(inTurn(shell(), later));
+    assert.isFalse(
+      inTurn(
+        shell({
+          pendingBackgroundTasks: [
+            fromPartial({ taskId: "task-1", kind: "subagent", childThreadId: "child" }),
+          ],
+        }),
+        later,
+      ),
+    );
+  });
+
+  it("puts each thread's notice in its own block of one message", () => {
+    assert.equal(
+      combineNotices(["DONE <a>: one", "ASKS <b>: Red or Blue?"]),
+      "DONE <a>: one\n\nASKS <b>: Red or Blue?",
+    );
+  });
+
+  it("finds a notice delivered alone or in a batch only in messages newer than the attempt", () => {
+    const block = "DONE <a>: same text";
+    const messages = [
+      { id: "m1", text: block },
+      { id: "m2", text: "unrelated" },
+      { id: "m3", text: `ASKS <b>: q\n\n${block}` },
+    ];
+    const copies = copiesOf(block, messages);
+    assert.deepStrictEqual(copies, ["m1", "m3"]);
+    // m1 was there when the attempt began: an earlier turn with the same text.
+    assert.isTrue(deliveredBefore(copies, ["m1"]));
+    assert.isFalse(deliveredBefore(["m1"], ["m1"]));
+  });
+
+  it("names a batch by its notices, in any order, and a batch of one by its notice", () => {
+    assert.equal(batchRequestId(["x"]), "x");
+    assert.equal(batchRequestId(["x", "y"]), batchRequestId(["y", "x"]));
+    assert.notEqual(batchRequestId(["x", "y"]), batchRequestId(["x", "z"]));
+    assert.isAtMost(batchRequestId(["x", "y"]).length, 256);
   });
 });
