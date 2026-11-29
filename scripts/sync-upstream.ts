@@ -25,10 +25,13 @@ const synchronizedDependencyPatterns = [
   "rehype-*",
   "remark-*",
   "unified",
+  "vite",
+  "vite-plus",
   "yaml",
 ];
 
 const WorkspaceConfig = Schema.Struct({
+  packages: Schema.optional(Schema.Array(Schema.String)),
   catalog: Schema.Record(Schema.String, Schema.String),
   patchedDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
@@ -324,6 +327,82 @@ const updateSubmodule = Effect.fn("updateSubmodule")(function* (
   return commit;
 });
 
+const ManifestDependencies = Schema.Struct({
+  dependencies: Schema.optional(Dependencies),
+  devDependencies: Schema.optional(Dependencies),
+  peerDependencies: Schema.optional(Dependencies),
+  optionalDependencies: Schema.optional(Dependencies),
+});
+const decodeManifestDependencies = Schema.decodeEffect(Schema.fromJsonString(ManifestDependencies));
+
+/**
+ * The dependencies that the upstream packages this workspace includes take from the default
+ * catalog. Upstream adds such dependencies over time, and pnpm refuses to install while the root
+ * catalog lacks one.
+ */
+const upstreamCatalogDependencies = Effect.fn("upstreamCatalogDependencies")(function* (
+  root: string,
+  patterns: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directories: Array<string> = [];
+  for (const pattern of patterns) {
+    if (!pattern.startsWith("upstream-t3code/")) {
+      continue;
+    }
+    if (!pattern.endsWith("*")) {
+      directories.push(pattern);
+      continue;
+    }
+    // Workspace patterns are POSIX paths on every platform.
+    const slash = pattern.lastIndexOf("/");
+    const parent = pattern.slice(0, slash);
+    const prefix = pattern.slice(slash + 1, -1);
+    const entries = yield* fs
+      .readDirectory(path.join(root, parent))
+      .pipe(Effect.mapError(syncError(`failed to list '${parent}'`)));
+    for (const entry of entries.toSorted()) {
+      if (entry.startsWith(prefix)) {
+        directories.push(`${parent}/${entry}`);
+      }
+    }
+  }
+  const names = new Set<string>();
+  for (const directory of directories) {
+    const manifestPath = path.join(root, directory, "package.json");
+    if (!(yield* fs.exists(manifestPath).pipe(Effect.orElseSucceed(() => false)))) {
+      continue;
+    }
+    const manifest = yield* fs
+      .readFileString(manifestPath)
+      .pipe(
+        Effect.flatMap(decodeManifestDependencies),
+        Effect.mapError(syncError(`invalid package manifest in '${manifestPath}'`)),
+      );
+    for (const group of [
+      manifest.dependencies,
+      manifest.devDependencies,
+      manifest.peerDependencies,
+      manifest.optionalDependencies,
+    ]) {
+      for (const [name, spec] of Object.entries(group ?? {})) {
+        if (spec === "catalog:" || spec === "catalog:default") {
+          names.add(name);
+        }
+      }
+    }
+  }
+  return names;
+});
+
+// A published range such as `^4.1.2` keeps its operator, so hosts that use the library as a
+// dependency can share one copy of it.
+const withRange = (current: string, version: string) => {
+  const operator = /^[\^~]/.exec(current)?.[0] ?? "";
+  return /^\d/.test(version) ? `${operator}${version}` : version;
+};
+
 const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
   root: string,
   submodulePath: string,
@@ -344,11 +423,19 @@ const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
   );
   const rootWorkspace = yield* readWorkspaceConfig(workspacePath);
   const upstreamWorkspace = yield* readWorkspaceConfig(upstreamWorkspacePath);
-  const synchronizedDependencies = Object.keys(rootWorkspace.config.catalog).filter((dependency) =>
-    synchronizedDependencyPatterns.some((pattern) =>
-      pattern.endsWith("*") ? dependency.startsWith(pattern.slice(0, -1)) : dependency === pattern,
+  const referenced = yield* upstreamCatalogDependencies(root, rootWorkspace.config.packages ?? []);
+  const synchronizedDependencies = [
+    ...Object.keys(rootWorkspace.config.catalog).filter((dependency) =>
+      synchronizedDependencyPatterns.some((pattern) =>
+        pattern.endsWith("*")
+          ? dependency.startsWith(pattern.slice(0, -1))
+          : dependency === pattern,
+      ),
     ),
-  );
+    ...[...referenced].filter(
+      (dependency) => rootWorkspace.config.catalog[dependency] === undefined,
+    ),
+  ];
   const versions: Record<string, string> = {};
 
   for (const dependency of synchronizedDependencies) {
@@ -388,14 +475,13 @@ const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
   const nextDependencies = { ...packageJson.dependencies };
   const nextDevDependencies = { ...packageJson.devDependencies };
   for (const [dependency, version] of Object.entries(versions)) {
-    if (nextDependencies[dependency] !== undefined && nextDependencies[dependency] !== "catalog:") {
-      nextDependencies[dependency] = version;
+    const current = nextDependencies[dependency];
+    if (current !== undefined && current !== "catalog:") {
+      nextDependencies[dependency] = withRange(current, version);
     }
-    if (
-      nextDevDependencies[dependency] !== undefined &&
-      nextDevDependencies[dependency] !== "catalog:"
-    ) {
-      nextDevDependencies[dependency] = version;
+    const currentDev = nextDevDependencies[dependency];
+    if (currentDev !== undefined && currentDev !== "catalog:") {
+      nextDevDependencies[dependency] = withRange(currentDev, version);
     }
   }
 

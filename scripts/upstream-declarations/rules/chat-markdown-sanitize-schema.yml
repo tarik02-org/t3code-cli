@@ -1,0 +1,8 @@
+# Its inferred type names hast-util-sanitize internals that a declaration cannot reference.
+id: chat-markdown-sanitize-schema
+language: TypeScript
+files:
+  - upstream-t3code/packages/shared/src/markdownHast.ts
+rule:
+  pattern: export const CHAT_MARKDOWN_SANITIZE_SCHEMA = $VALUE
+fix: "export const CHAT_MARKDOWN_SANITIZE_SCHEMA: Schema = $VALUE"
