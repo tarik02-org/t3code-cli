@@ -2,6 +2,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import {
   MessageId,
+  ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -194,6 +195,22 @@ export const makeRunInterruptCommand = Effect.fn("makeRunInterruptCommand")(func
     ...(input.holdQueue !== undefined ? { holdQueue: input.holdQueue } : {}),
   } satisfies Command<"run.interrupt">;
 });
+
+/**
+ * Drops a provider session from the thread, as T3 Code's "Disconnect agent session" does: the
+ * thread's next turn starts a fresh agent process, which loads its MCP servers and tools anew.
+ */
+export const makeProviderSessionDetachCommand = Effect.fn("makeProviderSessionDetachCommand")(
+  function* (input: { readonly threadId: string; readonly providerSessionId: string }) {
+    return {
+      type: "provider-session.detach",
+      commandId: yield* makeCommandId("provider-session.detach"),
+      threadId: ThreadId.make(input.threadId),
+      providerSessionId: ProviderSessionId.make(input.providerSessionId),
+      reason: "client-requested",
+    } satisfies Command<"provider-session.detach">;
+  },
+);
 
 export const makeRuntimeRequestRespondCommand = Effect.fn("makeRuntimeRequestRespondCommand")(
   function* (

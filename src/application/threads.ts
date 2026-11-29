@@ -14,6 +14,7 @@ import type {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
 } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts";
 import {
   derivePendingThreadRequests,
   type ThreadPendingApproval,
@@ -46,6 +47,7 @@ import type {
 import { T3ThreadApplication } from "./service.ts";
 import {
   makeMessageDispatchCommand,
+  makeProviderSessionDetachCommand,
   makeRunInterruptCommand,
   makeRuntimeRequestRespondCommand,
   makeThreadArchiveCommand,
@@ -59,6 +61,7 @@ import {
   makeThreadUnsettleCommand,
   makeThreadUnsnoozeCommand,
 } from "./thread-commands.ts";
+import { continueMessage, planDisconnect } from "./thread-disconnect.ts";
 import { makeThreadQueue } from "./thread-queue.ts";
 import { makeHandoffThread } from "./thread-handoff.ts";
 import { makeUpdateThread } from "./thread-update.ts";
@@ -227,6 +230,47 @@ export const makeThreadApplication = Effect.fn("makeThreadApplication")(function
     }
     return yield* dispatchThreadCommand(makeRunInterruptCommand({ threadId, runId }));
   });
+  const disconnectThread = Effect.fn("T3ApplicationLive.disconnectThread")(function* (input: {
+    readonly threadId: string;
+    readonly continue?: boolean;
+  }) {
+    const { threadId } = input;
+    const plan = planDisconnect(yield* orchestration.getThreadProjection(threadId));
+    if (plan.kind === "nothing") {
+      return { threadId, detachedProviderSessionIds: [], continued: null };
+    }
+    const sendContinue = (continuationOfRunId: string | undefined, mode: "queue" | "auto") =>
+      makeMessageDispatchCommand({
+        threadId,
+        message: continueMessage,
+        mode,
+        author: { kind: "user" },
+      }).pipe(
+        Effect.map((command) =>
+          continuationOfRunId === undefined
+            ? command
+            : { ...command, manualContinuationOfRunId: RunId.make(continuationOfRunId) },
+        ),
+        dispatchThreadCommand,
+      );
+    const resume = input.continue === true ? plan.follow : undefined;
+    if (resume?.kind === "queue") {
+      yield* sendContinue(undefined, "queue");
+    }
+    for (const providerSessionId of plan.providerSessionIds) {
+      yield* dispatchThreadCommand(
+        makeProviderSessionDetachCommand({ threadId, providerSessionId }),
+      );
+    }
+    if (resume?.kind === "start") {
+      yield* sendContinue(resume.continuationOfRunId, "auto");
+    }
+    return {
+      threadId,
+      detachedProviderSessionIds: plan.providerSessionIds,
+      continued: resume === undefined ? null : resume.kind === "queue" ? "queued" : "started",
+    } as const;
+  });
   const deleteThread = Effect.fn("T3ApplicationLive.deleteThread")(function* (threadId: string) {
     yield* getThreadSummary(threadId);
     const dispatch = yield* dispatchThreadCommand(makeThreadDeleteCommand(threadId));
@@ -388,6 +432,7 @@ export const makeThreadApplication = Effect.fn("makeThreadApplication")(function
     archiveThread,
     awaitShellSequence,
     deleteThread,
+    disconnectThread,
     interruptThread,
     interruptThreadRun,
     pinThread,

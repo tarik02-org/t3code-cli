@@ -4,6 +4,7 @@ import { approveThreadCommand } from "./threads/approve.ts";
 import { archiveThreadCommand } from "./threads/archive.ts";
 import { callbackThreadCommand } from "./threads/callback.ts";
 import { deleteThreadCommand } from "./threads/delete.ts";
+import { disconnectThreadCommand } from "./threads/disconnect.ts";
 import { handoffThreadCommand } from "./threads/handoff.ts";
 import { interruptThreadCommand } from "./threads/interrupt.ts";
 import { pinThreadCommand } from "./threads/pin.ts";
@@ -25,6 +26,7 @@ export function createThreadCommand() {
       respondThreadCommand,
       archiveThreadCommand,
       interruptThreadCommand,
+      disconnectThreadCommand,
       queueThreadCommand,
       settleThreadCommand,
       unsettleThreadCommand,

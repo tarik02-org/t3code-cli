@@ -18,6 +18,7 @@ export {
 } from "./layer.ts";
 export type {
   AddProjectActionInput,
+  DisconnectThreadResult,
   ProjectActionDeleteResult,
   ProjectActionMutationResult,
   ProjectActionRunResult,
