@@ -8,6 +8,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { T3Application } from "../application/service.ts";
 import { T3Config } from "../config/config.ts";
 import type { ConfigError } from "../config/error.ts";
 import { T3Orchestration } from "../orchestration/service.ts";
@@ -20,6 +21,7 @@ export interface CompanionEnvironment {
   readonly aliases: ReadonlyArray<string>;
   readonly url: string;
   readonly orchestration: T3Orchestration["Service"];
+  readonly application: T3Application["Service"];
   /** Owns the environment's connection; closed when the environment leaves the config. */
   readonly scope: Scope.Closeable;
   /** Sends notices as agent messages; none where the companion can hold no MCP client session. */
@@ -29,7 +31,7 @@ export interface CompanionEnvironment {
 /** Builds the t3cli service stack bound to one stored environment. */
 export type ConnectEnvironment<E, R> = (
   environmentName: string,
-) => Layer.Layer<T3Orchestration, E, R>;
+) => Layer.Layer<T3Orchestration | T3Application, E, R>;
 
 /** Sets up agent-marked sends for a stored environment, where this machine can. */
 export type MakeAgentSender<R> = (environment: {
@@ -99,6 +101,7 @@ export const makeCompanionEnvironments = Effect.fn("makeCompanionEnvironments")(
       aliases,
       url,
       orchestration: Context.get(built.value, T3Orchestration),
+      application: Context.get(built.value, T3Application),
       scope,
       agentSender: yield* makeAgentSender({ name, url, local }).pipe(Effect.provide(context)),
     });

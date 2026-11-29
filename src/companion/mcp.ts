@@ -7,6 +7,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import { CompanionToolError } from "./error.ts";
+import { CompanionEnvironments } from "./environments.ts";
 import { CompanionFollows } from "./follows.ts";
 import { yieldSeconds } from "./yield.ts";
 
@@ -68,7 +69,29 @@ const YieldTool = Tool.make("yield", {
   failure: CompanionToolError,
 });
 
-export const CompanionToolkit = Toolkit.make(FollowTool, UnfollowTool, YieldTool);
+const ThreadDisconnectTool = Tool.make("thread_disconnect", {
+  description:
+    "Disconnect a thread's agent session, as T3 Code's \"Disconnect agent session\" does: its next turn starts a fresh agent process, which loads MCP servers and tools anew, with its history kept. `continue: true` also sends T3 Code's Resume message, `Continue where you left off.`, so the thread goes on by itself; a run in flight ends with its session and the message is queued behind it, so a thread may disconnect itself this way.",
+  parameters: Schema.Struct({
+    threadId: Schema.String.annotate({ description: "The thread to disconnect." }),
+    environment: Target.environment,
+    continue: Schema.optional(Schema.Boolean).annotate({
+      description: "Resume the thread on its fresh session.",
+    }),
+  }),
+  success: Schema.Struct({
+    detachedProviderSessionIds: Schema.Array(Schema.String),
+    continued: Schema.NullOr(Schema.Literals(["queued", "started"])),
+  }),
+  failure: CompanionToolError,
+});
+
+export const CompanionToolkit = Toolkit.make(
+  FollowTool,
+  UnfollowTool,
+  YieldTool,
+  ThreadDisconnectTool,
+);
 
 /** Keeps the full cause in the daemon log and hands callers a stable message. */
 const asToolError =
@@ -87,7 +110,22 @@ const callerRef = (input: {
 const CompanionToolkitHandlers = CompanionToolkit.toLayer(
   Effect.gen(function* () {
     const follows = yield* CompanionFollows;
+    const environments = yield* CompanionEnvironments;
     return CompanionToolkit.of({
+      thread_disconnect: (input) =>
+        environments.resolve(input.environment).pipe(
+          Effect.flatMap((environment) =>
+            environment.application.disconnectThread({
+              threadId: input.threadId,
+              continue: input.continue === true,
+            }),
+          ),
+          Effect.map(({ detachedProviderSessionIds, continued }) => ({
+            detachedProviderSessionIds,
+            continued,
+          })),
+          asToolError("thread_disconnect"),
+        ),
       yield: (input) =>
         follows
           .yield(callerRef(input), yieldSeconds(input.timeoutSeconds))

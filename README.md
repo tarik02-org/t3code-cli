@@ -251,11 +251,12 @@ T3 Code wakes a parent when a `delegate_task` child finishes, but not for thread
 t3cli companion run [--port 47731] [--log-file <path>]
 ```
 
-Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your agent harness. It has two tools:
+Register `http://127.0.0.1:47731/mcp` (streamable HTTP) as an MCP server in your agent harness. Its tools:
 
 - `follow({ callerThreadId, threadId, callerEnvironment?, environment? })`: `callerThreadId` is your own thread (`T3CODE_THREAD_ID`). The result says where the followed thread stands now; if its turn already ended or a question is open, `current` carries that message.
 - `unfollow({ callerThreadId, threadId?, ... })`: stop following one thread, or all of them.
 - `yield({ callerThreadId, callerEnvironment?, timeoutSeconds? })`: wait inside your turn instead of ending it. It returns as soon as notices of followed threads are due (`notices`, the same blocks as the message below) or a message reaches your thread (`messages`: the user or another agent queued or steered something, with its text). While you wait, notices come only as its result, never also as a queued message. After `timeoutSeconds` (default 240, at most 270, under clients' five-minute limit for a silent tool call) it returns `timedOut: true` with nothing; then end your turn, and a queued message wakes you when something arrives. A new `yield` from the same thread ends the previous one empty.
+- `thread_disconnect({ threadId, environment?, continue? })`: what `t3cli thread disconnect [--continue]` does, for a thread on any stored environment; a thread may call it on itself with `continue: true`.
 
 Each time a followed thread's turn ends, or it stops on a pending question or approval, the companion sends the follower one message, queued as its next turn (`t3_thread_send` with `mode: "queue"`):
 
