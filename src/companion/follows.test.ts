@@ -4,7 +4,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { OrchestrationV2Command, OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadShellSnapshot,
+} from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -282,6 +286,33 @@ describe("yield", () => {
         yield* pass(10);
         assert.equal(server.dispatched.length, 1);
       }).pipe(Effect.scoped, Effect.provide(platform)),
+  );
+
+  it.effect("keeps what it knows of a thread that a snapshot leaves out", () =>
+    Effect.gen(function* () {
+      const { follows, server } = yield* setup();
+      // The follower is mid-turn; then a snapshot arrives that lists neither thread, as one
+      // does for older settled threads.
+      yield* follows.snapshot(
+        "local",
+        fromPartial<OrchestrationV2ThreadShellSnapshot>({ threads: [], archivedThreads: [] }),
+      );
+      server.messages.get(target)?.push({
+        id: "m1",
+        role: "assistant",
+        text: "ALPHA",
+        runId: "run-1",
+        createdBy: "agent",
+        createdAt: at(1_000),
+      });
+      yield* follows.ingest(
+        "local",
+        shell(target, { status: "completed", latestRunCompletedAt: at(1_000) }),
+      );
+      yield* pass(20);
+      // Still known to be in its turn, so no wake queues behind it.
+      assert.equal(server.dispatched.length, 0);
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   );
 
   it.effect("returns a message the user sent the waiting caller", () =>

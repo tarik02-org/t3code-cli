@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -187,6 +188,9 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
   const woken = new Set<string>();
   /** Whether a follower's latest message asks the user, by the row version it was read at. */
   const askedUser = new Map<string, { readonly version: number; readonly awaits: boolean }>();
+  /** Followed threads being read because the shell stream left them out. */
+  const leftOut = new Set<string>();
+  const background = yield* FiberSet.make();
   const waiters = new Map<string, Waiter>();
   const environmentIds = new Map<string, string>();
 
@@ -625,11 +629,14 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     );
   });
 
-  /** Reads a followed thread the shell stream left out. */
+  /**
+   * Reads a followed thread the shell stream left out. A bounded snapshot carries the thread,
+   * its runs and its requests, which is all an observation needs, without its whole history.
+   */
   const readLeftOut = Effect.fn("CompanionFollows.readLeftOut")(function* (ref: ThreadRef) {
     const environment = yield* environments.resolve(ref.environment);
     const observation = observeProjection(
-      yield* environment.orchestration.getThreadProjection(ref.threadId),
+      (yield* environment.orchestration.getThreadBoundedSnapshot(ref.threadId)).projection,
     );
     yield* locked(
       Effect.gen(function* () {
@@ -638,47 +645,84 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
           return;
         }
         // A row that arrived meanwhile is newer.
-        if (!seen.has(threadRefKey(ref))) {
+        const entry = seen.get(threadRefKey(ref));
+        if (entry === undefined || "observation" in entry || leftOut.has(threadRefKey(ref))) {
           seen.set(threadRefKey(ref), { observation });
         }
       }),
     );
   });
 
+  /**
+   * Takes an environment's thread list. The server leaves its older settled threads out, and a
+   * settled thread changes only with a row the stream sends, so what is known of a thread the
+   * list lacks still holds and is kept. Only followed threads never seen, or seen mid-turn and
+   * gone quiet since, are read, and in the background: the stream waits for this handler, and a
+   * subscriber that stops reading is dropped by the server.
+   */
   const snapshot = Effect.fn("CompanionFollows.snapshot")(function* (
     environment: string,
     list: OrchestrationV2ThreadShellSnapshot,
   ) {
-    const leftOut = yield* locked(
+    const nowMs = yield* Clock.currentTimeMillis;
+    const toRead = yield* locked(
       Effect.gen(function* () {
-        for (const key of seen.keys()) {
-          if (key.startsWith(`${environment}|`)) {
-            seen.delete(key);
-          }
-        }
+        const listed = new Set<string>(list.threads.map((shell) => shell.id));
         for (const shell of list.threads) {
           seen.set(threadRefKey({ environment, threadId: shell.id }), { shell });
         }
         for (const shell of list.archivedThreads) {
+          seen.delete(threadRefKey({ environment, threadId: shell.id }));
           yield* dropFollows(
             involves({ environment, threadId: shell.id }),
             `thread ${shell.id} was archived`,
           );
         }
-        return [...follows.values()]
-          .map((candidate) => candidate.target)
-          .filter((ref) => ref.environment === environment && !seen.has(threadRefKey(ref)));
+        const stale = (ref: ThreadRef) => {
+          const entry = seen.get(threadRefKey(ref));
+          if (entry === undefined) {
+            return true;
+          }
+          // Settled since the stream last spoke of it, perhaps while it was down.
+          return (
+            "shell" in entry &&
+            !listed.has(ref.threadId) &&
+            observeThread(entry.shell, nowMs).kind === "busy"
+          );
+        };
+        const refs = new Map<string, ThreadRef>();
+        for (const candidate of follows.values()) {
+          const key = threadRefKey(candidate.target);
+          if (
+            candidate.target.environment === environment &&
+            !leftOut.has(key) &&
+            stale(candidate.target)
+          ) {
+            refs.set(key, candidate.target);
+          }
+        }
+        for (const key of refs.keys()) {
+          leftOut.add(key);
+        }
+        return [...refs.values()];
       }),
     );
-    yield* Effect.forEach(
-      leftOut,
-      (ref) =>
-        readLeftOut(ref).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(`could not read followed thread ${threadRefKey(ref)}`, cause),
+    if (toRead.length === 0) {
+      return;
+    }
+    yield* FiberSet.run(
+      background,
+      Effect.forEach(
+        toRead,
+        (ref) =>
+          readLeftOut(ref).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(`could not read followed thread ${threadRefKey(ref)}`, cause),
+            ),
+            Effect.ensuring(Effect.sync(() => leftOut.delete(threadRefKey(ref)))),
           ),
-        ),
-      { discard: true },
+        { concurrency: 4, discard: true },
+      ),
     );
   });
 
