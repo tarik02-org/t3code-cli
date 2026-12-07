@@ -2,25 +2,58 @@
 // vite.sea.config.ts and checking that it runs, then packing every platform's into the archives a
 // release carries.
 
-import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
-
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
 import type { UserConfig } from "vite-plus";
 import { build as pack } from "vite-plus/pack";
 
 import * as Process from "./Process.ts";
 
-export class SeaError extends Schema.TaggedError<SeaError>()("SeaError", {
-  message: Schema.String,
+/** The CLI's single executable config cannot be loaded, or holds other than one pack config. */
+export class SeaConfigError extends Schema.TaggedError<SeaConfigError>()("SeaConfigError", {
+  path: Schema.String,
+  reason: Schema.Literals(["load-failed", "not-one-pack-config"]),
   cause: Schema.optional(Schema.Defect()),
-}) {}
+}) {
+  override get message(): string {
+    return this.reason === "load-failed"
+      ? `cannot load ${this.path}`
+      : `${this.path} must hold exactly one pack config`;
+  }
+}
 
-const seaError = (message: string) => (cause: unknown) => new SeaError({ message, cause });
+/** Pack failed to bundle the CLI or to build the executable. */
+export class SeaPackError extends Schema.TaggedError<SeaPackError>()("SeaPackError", {
+  cli: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `building the single executable of ${this.cli} failed`;
+  }
+}
+
+/** The executable built, but does not report the CLI's version: it does not run as t3cli. */
+export class SeaVersionMismatch extends Schema.TaggedError<SeaVersionMismatch>()(
+  "SeaVersionMismatch",
+  { executable: Schema.String, expected: Schema.String, reported: Schema.String },
+) {
+  override get message(): string {
+    return `${this.executable} --version does not report ${this.expected}`;
+  }
+}
+
+/** A directory to pack holds no `exe-<asset>` directories. */
+export class NoExecutables extends Schema.TaggedError<NoExecutables>()("NoExecutables", {
+  path: Schema.String,
+}) {
+  override get message(): string {
+    return `no exe-<asset> directories in ${this.path}`;
+  }
+}
 
 export const executableName = (asset: string): string =>
   asset.startsWith("windows-") ? "t3cli.exe" : "t3cli";
@@ -29,12 +62,17 @@ export const executableName = (asset: string): string =>
 export const archiveName = (asset: string): string =>
   asset.startsWith("windows-") ? `t3cli-${asset}.zip` : `t3cli-${asset}.tar.gz`;
 
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-
 /** A `sha256sum`-format listing, which mise reads to check what it downloads. */
-export const checksums = (
+export const checksums = Effect.fn("Sea.checksums")(function* (
   files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>,
-) => files.map(({ name, bytes }) => `${sha256(bytes)}  ${name}\n`).join("");
+) {
+  const digest = yield* Digest.Digest;
+  const lines: Array<string> = [];
+  for (const { name, bytes } of files) {
+    lines.push(`${yield* digest.digestHex(Digest.sha256, bytes)}  ${name}\n`);
+  }
+  return lines.join("");
+});
 
 const CliPackage = Schema.fromJsonString(Schema.Struct({ version: Schema.String }));
 
@@ -45,27 +83,25 @@ const CliPackage = Schema.fromJsonString(Schema.Struct({ version: Schema.String 
 export const buildExecutable = Effect.fn("Sea.buildExecutable")(function* (cli: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const cliPackage = path.join(cli, "package.json");
   const { version } = yield* fs
-    .readFileString(cliPackage)
+    .readFileString(path.join(cli, "package.json"))
     .pipe(Effect.flatMap(Schema.decodeEffect(CliPackage)));
 
   const configFile = path.join(cli, "vite.sea.config.ts");
+  const configUrl = yield* path.toFileUrl(configFile);
   const config: UserConfig = yield* Effect.tryPromise({
-    try: async () => (await import(pathToFileURL(configFile).href)).default,
-    catch: seaError(`cannot load ${configFile}`),
+    try: async () => (await import(configUrl.href)).default,
+    catch: (cause) => new SeaConfigError({ path: configFile, reason: "load-failed", cause }),
   });
-  if (config.pack === undefined || Array.isArray(config.pack)) {
-    return yield* new SeaError({ message: `${configFile} must hold one pack config` });
-  }
   const packConfig = config.pack;
-  yield* fs
-    .remove(path.join(cli, "dist-sea"), { recursive: true, force: true })
-    .pipe(Effect.ignore);
+  if (packConfig === undefined || Array.isArray(packConfig)) {
+    return yield* new SeaConfigError({ path: configFile, reason: "not-one-pack-config" });
+  }
+  yield* fs.remove(path.join(cli, "dist-sea"), { recursive: true, force: true });
   yield* Effect.tryPromise({
     // `config: false`: the options come from here, not from vite.config.ts, the npm build.
     try: () => pack({ ...packConfig, config: false, cwd: cli }),
-    catch: seaError("building the executable failed"),
+    catch: (cause) => new SeaPackError({ cli, cause }),
   });
 
   const executable = path.join(
@@ -77,9 +113,7 @@ export const buildExecutable = Effect.fn("Sea.buildExecutable")(function* (cli: 
     Process.output,
   )).trim();
   if (!reported.includes(version)) {
-    return yield* new SeaError({
-      message: `${executable} --version printed "${reported}", expected ${version}`,
-    });
+    return yield* new SeaVersionMismatch({ executable, expected: version, reported });
   }
   return executable;
 });
@@ -98,10 +132,9 @@ export const packArchives = Effect.fn("Sea.packArchives")(function* (
   const from = path.resolve(fromDir);
   const to = path.resolve(toDir);
   yield* fs.makeDirectory(to, { recursive: true });
-  const dirs = yield* fs.readDirectory(from);
-  const assets = dirs.filter((dir) => dir.startsWith("exe-"));
+  const assets = (yield* fs.readDirectory(from)).filter((dir) => dir.startsWith("exe-"));
   if (assets.length === 0) {
-    return yield* new SeaError({ message: `no executables in ${from}` });
+    return yield* new NoExecutables({ path: from });
   }
   const archives: Array<{ name: string; bytes: Uint8Array }> = [];
   for (const dirName of assets.toSorted()) {
@@ -120,12 +153,8 @@ export const packArchives = Effect.fn("Sea.packArchives")(function* (
         Process.output,
       );
     }
-    archives.push({
-      name: archiveName(asset),
-      bytes: yield* fs.readFile(archive),
-    });
+    archives.push({ name: archiveName(asset), bytes: yield* fs.readFile(archive) });
   }
-  const sums = path.join(to, "SHA256SUMS");
-  yield* fs.writeFileString(sums, checksums(archives));
+  yield* fs.writeFileString(path.join(to, "SHA256SUMS"), yield* checksums(archives));
   return archives.map((archive) => archive.name);
 });

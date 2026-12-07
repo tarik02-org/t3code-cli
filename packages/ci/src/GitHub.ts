@@ -94,7 +94,7 @@ const onStatus =
       ),
     );
 
-export const make = Effect.fn("GitHub.make")(function* () {
+export const makeGitHub = Effect.fn("makeGitHub")(function* () {
   const repository = yield* Repository.config;
   const token = yield* Repository.token;
   const apiUrl = yield* Config.String("GITHUB_API_URL").pipe(
@@ -228,4 +228,4 @@ export const make = Effect.fn("GitHub.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(GitHub, make());
+export const GitHubLive = Layer.effect(GitHub, makeGitHub());

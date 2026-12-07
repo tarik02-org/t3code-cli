@@ -77,7 +77,7 @@ const prRelease = Command.make("pr-release").pipe(
   ),
   Command.withSubcommands([prReleasePublish, prReleaseRemove]),
   // Built when a subcommand runs, so `--help` needs no token.
-  Command.provide(GitHub.layer),
+  Command.provide(GitHub.GitHubLive),
 );
 
 export const command = Command.make("ci").pipe(

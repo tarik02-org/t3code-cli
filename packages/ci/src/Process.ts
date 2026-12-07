@@ -21,23 +21,22 @@ const describe = (command: ChildProcess.Command): string =>
     : `${describe(command.left)} | ${describe(command.right)}`;
 
 /**
- * Spawns the command and waits for it to end: its standard output, or `CommandFailed` with its
- * standard error when it exits other than 0. Streams the command passes through (`inherit`) read
- * as empty.
+ * Spawns the command and waits for it to end: its standard output, or `CommandFailed` (its
+ * standard error in `stderr`) when it exits other than 0. Streams the command passes through
+ * (`inherit`) read as empty.
  */
-export const output = (command: ChildProcess.Command) =>
-  Effect.gen(function* () {
-    const handle = yield* command;
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        Stream.mkString(Stream.decodeText(handle.stdout)),
-        Stream.mkString(Stream.decodeText(handle.stderr)),
-        handle.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (exitCode !== 0) {
-      return yield* new CommandFailed({ command: describe(command), exitCode, stderr });
-    }
-    return stdout;
-  }).pipe(Effect.scoped);
+export const output = Effect.fn("Process.output")(function* (command: ChildProcess.Command) {
+  const handle = yield* command;
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      Stream.mkString(Stream.decodeText(handle.stdout)),
+      Stream.mkString(Stream.decodeText(handle.stderr)),
+      handle.exitCode,
+    ],
+    { concurrency: "unbounded" },
+  );
+  if (exitCode !== 0) {
+    return yield* new CommandFailed({ command: describe(command), exitCode, stderr });
+  }
+  return stdout;
+}, Effect.scoped);
