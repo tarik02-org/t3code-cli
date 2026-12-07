@@ -15,7 +15,10 @@ import * as Credential from "../config/credential/service.ts";
 import * as Selection from "../config/selection/service.ts";
 import { T3CodeConnectionError } from "@t3code-tools/client/connection/error.ts";
 import { T3PreparedConnectionProviderLive } from "@t3code-tools/client/connection/prepared.ts";
-import { T3CodeConnectionProvider, makeT3CodeConnectionProvider } from "@t3code-tools/client/connection/service.ts";
+import {
+  T3CodeConnectionProvider,
+  makeT3CodeConnectionProvider,
+} from "@t3code-tools/client/connection/service.ts";
 import { T3OrchestrationLive } from "@t3code-tools/client/orchestration/layer.ts";
 import { T3RpcLive } from "@t3code-tools/client/rpc/layer.ts";
 import { T3RpcOperationsLive } from "@t3code-tools/client/rpc/operation.ts";

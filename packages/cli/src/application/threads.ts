@@ -23,7 +23,11 @@ import {
 
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
-import { ProjectLookupError, ThreadLookupError, ThreadSessionError } from "@t3code-tools/client/domain/error.ts";
+import {
+  ProjectLookupError,
+  ThreadLookupError,
+  ThreadSessionError,
+} from "@t3code-tools/client/domain/error.ts";
 import { resolveProjectScope } from "@t3code-tools/client/domain/helpers.ts";
 import {
   liveRun,

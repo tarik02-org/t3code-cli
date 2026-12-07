@@ -4,7 +4,11 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { WS_METHODS, type TerminalSummary } from "@t3tools/contracts";
 
-import { ProjectLookupError, TerminalLookupError, ThreadLookupError } from "@t3code-tools/client/domain/error.ts";
+import {
+  ProjectLookupError,
+  TerminalLookupError,
+  ThreadLookupError,
+} from "@t3code-tools/client/domain/error.ts";
 import { findProjectById } from "@t3code-tools/client/domain/helpers.ts";
 import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
 import { RpcError } from "@t3code-tools/client/rpc/error.ts";
