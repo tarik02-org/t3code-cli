@@ -1,3 +1,4 @@
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -10,8 +11,7 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed>()("CommandF
   stderr: Schema.String,
 }) {
   override get message(): string {
-    const stderr = this.stderr.trim();
-    return `${this.command} exited with code ${this.exitCode}${stderr === "" ? "" : `:\n${stderr}`}`;
+    return `${this.command} exited with code ${this.exitCode}`;
   }
 }
 
@@ -21,9 +21,9 @@ const describe = (command: ChildProcess.Command): string =>
     : `${describe(command.left)} | ${describe(command.right)}`;
 
 /**
- * Spawns the command and waits for it to end: its standard output, or `CommandFailed` (its
- * standard error in `stderr`) when it exits other than 0. Streams the command passes through
- * (`inherit`) read as empty.
+ * Spawns the command and waits for it to end: its standard output, or `CommandFailed` when it
+ * exits other than 0, its standard error then printed to this process's and kept in `stderr`.
+ * Streams the command passes through (`inherit`) read as empty.
  */
 export const output = Effect.fn("Process.output")(function* (command: ChildProcess.Command) {
   const handle = yield* command;
@@ -36,6 +36,9 @@ export const output = Effect.fn("Process.output")(function* (command: ChildProce
     { concurrency: "unbounded" },
   );
   if (exitCode !== 0) {
+    if (stderr.trim() !== "") {
+      yield* Console.error(stderr.trimEnd());
+    }
     return yield* new CommandFailed({ command: describe(command), exitCode, stderr });
   }
   return stdout;
