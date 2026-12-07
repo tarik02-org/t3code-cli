@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
@@ -40,18 +41,8 @@ export interface ReleaseFields {
   readonly prerelease: boolean;
 }
 
-/** A GitHub REST API request failed: unreachable, a status other than 2xx, or a body that does not decode. */
-export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError", {
-  request: Schema.String,
-  status: Schema.optional(Schema.Finite),
-  description: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {
-  override get message(): string {
-    const status = this.status === undefined ? "" : ` (HTTP ${this.status})`;
-    return `GitHub ${this.request} failed${status}: ${this.description}`;
-  }
-}
+/** What a GitHub REST API call fails with: a request that fails or answers other than 2xx, or a body that does not decode. */
+export type GitHubError = HttpClientError.HttpClientError | Schema.SchemaError;
 
 /** The repository's releases, tags and container packages, through GitHub's REST API. */
 export class GitHub extends Context.Service<
@@ -90,10 +81,18 @@ export class GitHub extends Context.Service<
 const Owner = Schema.Struct({ type: Schema.String });
 const PackageVersions = Schema.Array(PackageVersion);
 
-const describe = (request: HttpClientRequest.HttpClientRequest) =>
-  `${request.method} ${request.url}`;
-
-const isNotFound = (error: GitHubError) => error.status === 404;
+/** Recovers from an answer with one of `statuses`; any other failure stays. */
+const onStatus =
+  <B, E2, R2>(statuses: ReadonlyArray<number>, recover: () => Effect.Effect<B, E2, R2>) =>
+  <A, R>(self: Effect.Effect<A, GitHubError, R>) =>
+    self.pipe(
+      Effect.catchReason(
+        "HttpClientError",
+        "StatusCodeError",
+        (reason, error): Effect.Effect<B, E2 | HttpClientError.HttpClientError, R2> =>
+          statuses.includes(reason.response.status) ? recover() : Effect.fail(error),
+      ),
+    );
 
 export const make = Effect.fn("GitHub.make")(function* () {
   const repository = yield* Repository.config;
@@ -112,49 +111,13 @@ export const make = Effect.fn("GitHub.make")(function* () {
         }),
       ),
     ),
+    HttpClient.filterStatusOk,
   );
   const url = (path: string) => `${apiUrl}/${path}`;
   const repo = `repos/${repository.owner}/${repository.name}`;
 
-  /** Sends the request and succeeds with a 2xx response; any other status fails with the body as description. */
-  const send = (request: HttpClientRequest.HttpClientRequest) =>
-    http.execute(request).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitHubError({ request: describe(request), description: cause.message, cause }),
-      ),
-      Effect.filterOrElse(
-        (response) => response.status >= 200 && response.status < 300,
-        (response) =>
-          response.text.pipe(
-            Effect.orElseSucceed(() => ""),
-            Effect.flatMap((body) =>
-              Effect.fail(
-                new GitHubError({
-                  request: describe(request),
-                  status: response.status,
-                  description: body,
-                }),
-              ),
-            ),
-          ),
-      ),
-    );
-
-  const sendJson = <A, I>(
-    request: HttpClientRequest.HttpClientRequest,
-    schema: Schema.Codec<A, I>,
-  ) =>
-    send(request).pipe(
-      Effect.flatMap((response) =>
-        HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-          Effect.mapError(
-            (cause) =>
-              new GitHubError({ request: describe(request), description: cause.message, cause }),
-          ),
-        ),
-      ),
-    );
+  const getJson = <A, I>(path: string, schema: Schema.Codec<A, I>) =>
+    http.get(url(path)).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)));
 
   /** Every page of a list, following each response's `Link: <…>; rel="next"`. */
   const getAll = Effect.fnUntraced(function* <A, I>(
@@ -164,16 +127,8 @@ export const make = Effect.fn("GitHub.make")(function* () {
     const items: Array<A> = [];
     let next = Option.some(url(path));
     while (Option.isSome(next)) {
-      const request = HttpClientRequest.get(next.value);
-      const response = yield* send(request);
-      items.push(
-        ...(yield* HttpClientResponse.schemaBodyJson(schema)(response).pipe(
-          Effect.mapError(
-            (cause) =>
-              new GitHubError({ request: describe(request), description: cause.message, cause }),
-          ),
-        )),
-      );
+      const response = yield* http.get(next.value);
+      items.push(...(yield* HttpClientResponse.schemaBodyJson(schema)(response)));
       next = Option.map(HttpClientResponse.link(response, "next"), (link) => link.href);
     }
     return items;
@@ -181,7 +136,7 @@ export const make = Effect.fn("GitHub.make")(function* () {
 
   // A user's packages and an organization's live under different paths.
   const packagesPath = yield* Effect.cached(
-    sendJson(HttpClientRequest.get(url(`users/${repository.owner}`)), Owner).pipe(
+    getJson(`users/${repository.owner}`, Owner).pipe(
       Effect.map(
         (owner) =>
           `${owner.type === "Organization" ? "orgs" : "users"}/${repository.owner}/packages/container`,
@@ -194,76 +149,68 @@ export const make = Effect.fn("GitHub.make")(function* () {
   const packageVersions = (packageName: string) =>
     packagePath(packageName).pipe(
       Effect.flatMap((path) => getAll(`${path}/versions?per_page=100`, PackageVersions)),
-      Effect.catchIf(isNotFound, () => Effect.succeed([])),
+      onStatus([404], () => Effect.succeed([])),
     );
 
   const deletePackageVersion = (packageName: string, id: number) =>
     packagePath(packageName).pipe(
-      Effect.flatMap((path) => send(HttpClientRequest.delete(url(`${path}/versions/${id}`)))),
+      Effect.flatMap((path) => http.del(url(`${path}/versions/${id}`))),
       Effect.asVoid,
     );
 
   const releaseByTag = (tag: string) =>
-    sendJson(
-      HttpClientRequest.get(url(`${repo}/releases/tags/${encodeURIComponent(tag)}`)),
-      Release,
-    ).pipe(
+    getJson(`${repo}/releases/tags/${encodeURIComponent(tag)}`, Release).pipe(
       Effect.map(Option.some),
-      Effect.catchIf(isNotFound, () => Effect.succeed(Option.none())),
+      onStatus([404], () => Effect.succeed(Option.none())),
     );
 
   const createRelease = (tag: string, fields: ReleaseFields) =>
     HttpClientRequest.post(url(`${repo}/releases`)).pipe(
       HttpClientRequest.bodyJsonUnsafe({ tag_name: tag, ...fields }),
-      (request) => sendJson(request, Release),
+      http.execute,
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
     );
 
   const updateRelease = (id: number, fields: ReleaseFields) =>
     HttpClientRequest.patch(url(`${repo}/releases/${id}`)).pipe(
       HttpClientRequest.bodyJsonUnsafe(fields),
-      send,
+      http.execute,
       Effect.asVoid,
     );
 
-  const deleteRelease = (id: number) =>
-    send(HttpClientRequest.delete(url(`${repo}/releases/${id}`))).pipe(Effect.asVoid);
+  const deleteRelease = (id: number) => http.del(url(`${repo}/releases/${id}`)).pipe(Effect.asVoid);
 
   const uploadAsset = (release: Release, name: string, bytes: Uint8Array) =>
     HttpClientRequest.post(release.upload_url.replace(/\{.*\}$/, "")).pipe(
       HttpClientRequest.setUrlParam("name", name),
       HttpClientRequest.bodyUint8Array(bytes, "application/octet-stream"),
-      send,
+      http.execute,
       Effect.asVoid,
     );
 
   const deleteAsset = (id: number) =>
-    send(HttpClientRequest.delete(url(`${repo}/releases/assets/${id}`))).pipe(Effect.asVoid);
+    http.del(url(`${repo}/releases/assets/${id}`)).pipe(Effect.asVoid);
 
   const tagRef = (tag: string) => `${repo}/git/refs/tags/${encodeURIComponent(tag)}`;
 
+  // GitHub answers 422 "Reference does not exist" for a tag that was never made.
   const setTag = (tag: string, sha: string) =>
     HttpClientRequest.patch(url(tagRef(tag))).pipe(
       HttpClientRequest.bodyJsonUnsafe({ sha, force: true }),
-      send,
-      // GitHub answers 422 "Reference does not exist" for a tag that was never made.
-      Effect.catchIf(
-        (error) => error.status === 422 || error.status === 404,
-        () =>
-          HttpClientRequest.post(url(`${repo}/git/refs`)).pipe(
-            HttpClientRequest.bodyJsonUnsafe({ ref: `refs/tags/${tag}`, sha }),
-            send,
-          ),
+      http.execute,
+      onStatus([404, 422], () =>
+        HttpClientRequest.post(url(`${repo}/git/refs`)).pipe(
+          HttpClientRequest.bodyJsonUnsafe({ ref: `refs/tags/${tag}`, sha }),
+          http.execute,
+        ),
       ),
       Effect.asVoid,
     );
 
   const deleteTag = (tag: string) =>
-    send(HttpClientRequest.delete(url(tagRef(tag)))).pipe(
-      Effect.catchIf(
-        (error) => error.status === 422 || error.status === 404,
-        () => Effect.void,
-      ),
+    http.del(url(tagRef(tag))).pipe(
       Effect.asVoid,
+      onStatus([404, 422], () => Effect.void),
     );
 
   return GitHub.of({

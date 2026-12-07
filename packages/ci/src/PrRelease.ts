@@ -6,16 +6,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 
 import * as GitHub from "./GitHub.ts";
 import * as ImageVersions from "./ImageVersions.ts";
 import * as Repository from "./Repository.ts";
-
-export class PrReleaseError extends Schema.TaggedError<PrReleaseError>()("PrReleaseError", {
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {}
 
 export const tagOf = (pullRequest: number): string => `pr-${pullRequest}`;
 
@@ -61,13 +55,7 @@ export const publish = Effect.fn("PrRelease.publish")(function* (options: {
     prerelease: true,
   };
 
-  const names = yield* fs
-    .readDirectory(options.assets)
-    .pipe(
-      Effect.mapError(
-        (cause) => new PrReleaseError({ message: `cannot list ${options.assets}`, cause }),
-      ),
-    );
+  const names = yield* fs.readDirectory(options.assets);
   // A release stays on the commit its tag names, so the tag moves to the new head first.
   yield* github.setTag(tag, options.sha);
   const release = yield* github.releaseByTag(tag).pipe(
@@ -81,11 +69,7 @@ export const publish = Effect.fn("PrRelease.publish")(function* (options: {
 
   for (const name of names.toSorted()) {
     const file = path.join(options.assets, name);
-    const bytes = yield* fs
-      .readFile(file)
-      .pipe(
-        Effect.mapError((cause) => new PrReleaseError({ message: `cannot read ${file}`, cause })),
-      );
+    const bytes = yield* fs.readFile(file);
     const existing = release.assets.find((asset) => asset.name === name);
     if (existing !== undefined) {
       yield* github.deleteAsset(existing.id);

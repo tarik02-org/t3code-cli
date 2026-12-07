@@ -48,10 +48,7 @@ export const buildExecutable = Effect.fn("Sea.buildExecutable")(function* (cli: 
   const cliPackage = path.join(cli, "package.json");
   const { version } = yield* fs
     .readFileString(cliPackage)
-    .pipe(
-      Effect.flatMap(Schema.decodeEffect(CliPackage)),
-      Effect.mapError(seaError(`cannot read the version from ${cliPackage}`)),
-    );
+    .pipe(Effect.flatMap(Schema.decodeEffect(CliPackage)));
 
   const configFile = path.join(cli, "vite.sea.config.ts");
   const config: UserConfig = yield* Effect.tryPromise({
@@ -100,10 +97,8 @@ export const packArchives = Effect.fn("Sea.packArchives")(function* (
   // zip runs in each asset's directory, so the archive paths must not be relative.
   const from = path.resolve(fromDir);
   const to = path.resolve(toDir);
-  yield* fs
-    .makeDirectory(to, { recursive: true })
-    .pipe(Effect.mapError(seaError(`cannot create ${to}`)));
-  const dirs = yield* fs.readDirectory(from).pipe(Effect.mapError(seaError(`cannot list ${from}`)));
+  yield* fs.makeDirectory(to, { recursive: true });
+  const dirs = yield* fs.readDirectory(from);
   const assets = dirs.filter((dir) => dir.startsWith("exe-"));
   if (assets.length === 0) {
     return yield* new SeaError({ message: `no executables in ${from}` });
@@ -120,21 +115,17 @@ export const packArchives = Effect.fn("Sea.packArchives")(function* (
       );
     } else {
       // Artifact downloads drop the executable bit; the tarball carries it again.
-      yield* fs
-        .chmod(path.join(dir, executable), 0o755)
-        .pipe(Effect.mapError(seaError(`cannot chmod ${executable} in ${dir}`)));
+      yield* fs.chmod(path.join(dir, executable), 0o755);
       yield* ChildProcess.make("tar", ["-czf", archive, "-C", dir, executable]).pipe(
         Process.output,
       );
     }
     archives.push({
       name: archiveName(asset),
-      bytes: yield* fs.readFile(archive).pipe(Effect.mapError(seaError(`cannot read ${archive}`))),
+      bytes: yield* fs.readFile(archive),
     });
   }
   const sums = path.join(to, "SHA256SUMS");
-  yield* fs
-    .writeFileString(sums, checksums(archives))
-    .pipe(Effect.mapError(seaError(`cannot write ${sums}`)));
+  yield* fs.writeFileString(sums, checksums(archives));
   return archives.map((archive) => archive.name);
 });
