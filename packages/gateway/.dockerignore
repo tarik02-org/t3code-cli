@@ -1,0 +1,17 @@
+.git
+.runtime
+.vite-plus
+node_modules
+*.tsbuildinfo
+
+*/node_modules
+*/dist
+*/.vite-plus
+*/*.tsbuildinfo
+
+Containerfile*
+docker-bake.hcl
+
+!packaging/runtime/
+!packaging/runtime/**
+packaging/runtime/t3code-web-dist

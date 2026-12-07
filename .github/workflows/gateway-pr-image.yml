@@ -1,0 +1,107 @@
+name: gateway PR image
+
+on:
+  workflow_run:
+    workflows: [gateway]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  packages: write
+  pull-requests: write
+
+concurrency:
+  group: gateway-pr-image-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish container image
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      IMAGE_REF: ghcr.io/${{ github.repository }}/gateway:pr-${{ github.event.workflow_run.pull_requests[0].number }}
+      ARTIFACT_NAME: pr-image-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
+    steps:
+      - id: eligibility
+        name: Verify current PR state
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.state')"
+          current_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha')"
+          has_label="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.labels[].name] | index("build-image") != null')"
+
+          if [[ "$state" != open || "$current_sha" != "$HEAD_SHA" || "$has_label" != true ]]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping stale, closed, or unlabeled PR image run."
+            exit 0
+          fi
+
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download container artifact
+        if: steps.eligibility.outputs.eligible == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: .
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.RUN_ID }}
+
+      - name: Log in to GitHub Container Registry
+        if: steps.eligibility.outputs.eligible == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish container image
+        if: steps.eligibility.outputs.eligible == 'true'
+        run: |
+          set -euo pipefail
+          docker load --input pr-image.tar
+          docker tag "t3code-gateway:pr-$PR_NUMBER" "$IMAGE_REF"
+          docker push "$IMAGE_REF"
+
+      - id: find-comment
+        name: Find image comment
+        if: steps.eligibility.outputs.eligible == 'true'
+        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
+        with:
+          issue-number: ${{ env.PR_NUMBER }}
+          body-includes: "<!-- pr-image-build -->"
+
+      - name: Update image comment
+        if: steps.eligibility.outputs.eligible == 'true'
+        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          issue-number: ${{ env.PR_NUMBER }}
+          comment-id: ${{ steps.find-comment.outputs.comment-id }}
+          edit-mode: replace
+          body: |
+            <!-- pr-image-build -->
+            ### PR container image
+
+            `${{ env.IMAGE_REF }}`
+
+            Built from `${{ env.HEAD_SHA }}`.
+
+            ```sh
+            docker pull ${{ env.IMAGE_REF }}
+            ```
+
+            The image is rebuilt after every push while the `build-image` label remains on this PR.

@@ -28,6 +28,22 @@ pnpm release:check
 
 Use `pnpm format` and `pnpm lint:fix` for mechanical fixes.
 
+## gateway
+
+The gateway lives in `packages/gateway` and builds against the CLI from this repo. Run its checks
+from that directory; `pnpm build` there builds the CLI first:
+
+```sh
+cd packages/gateway
+pnpm fmt:check
+pnpm typecheck
+pnpm lint
+pnpm build
+```
+
+Gateway changes take a changeset for `@t3code-gateway/server` (its packages version together). A
+release tags `gateway-v<version>`, which builds and publishes the container image.
+
 ## testing
 
 - Prefer pure `it()` tests for logic with no service dependencies.

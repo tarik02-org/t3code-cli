@@ -1,0 +1,137 @@
+name: gateway
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches:
+      - master
+    tags:
+      - "gateway-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ github.repository_owner == 'tarik02-org' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.image.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      # The gateway builds against the CLI from this repo, which needs the upstream sources.
+      - name: checkout upstream submodule
+        run: git submodule update --init --depth=1 upstream-t3code
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+
+      - run: pnpm fetch --frozen-lockfile --prefer-offline
+
+      - run: pnpm install --frozen-lockfile --offline
+
+      # The gateway's server types the CLI from its built declarations.
+      - name: build the CLI
+        run: pnpm --filter t3code-cli run build
+
+      - run: pnpm fmt:check
+        working-directory: packages/gateway
+
+      - run: pnpm typecheck
+        working-directory: packages/gateway
+
+      - run: pnpm lint
+        working-directory: packages/gateway
+
+      - run: pnpm build
+        working-directory: packages/gateway
+
+      - id: image
+        name: Resolve image metadata
+        if: >-
+          startsWith(github.ref, 'refs/tags/gateway-v') ||
+          (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(github.event.pull_request.labels.*.name, 'build-image'))
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$RELEASE_TAG" == gateway-v* ]]; then
+            version="${RELEASE_TAG#gateway-v}"
+            artifact_kind="release"
+            artifact_name="runtime-app"
+          else
+            version="pr-$PR_NUMBER"
+            artifact_kind="pr"
+            artifact_name="pr-image-${PR_NUMBER}-${HEAD_SHA}"
+          fi
+
+          {
+            echo "version=$version"
+            echo "artifact_kind=$artifact_kind"
+            echo "artifact_name=$artifact_name"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build container artifact
+        if: steps.image.outputs.artifact_kind != ''
+        uses: ./.github/actions/gateway-container-build
+        with:
+          artifact-kind: ${{ steps.image.outputs.artifact_kind }}
+          artifact-name: ${{ steps.image.outputs.artifact_name }}
+          version: ${{ steps.image.outputs.version }}
+
+  publish:
+    name: Publish release image
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/gateway-v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-app
+          path: packages/gateway/packaging/runtime/app
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/gateway
+          VERSION: ${{ needs.build.outputs.version }}
+        with:
+          files: docker-bake.hcl
+          source: packages/gateway
+          workdir: packages/gateway
+          push: true

@@ -1,0 +1,27 @@
+{
+  "name": "@t3code-gateway/gateway",
+  "version": "0.8.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "effect-tsgo patch",
+    "build": "pnpm --filter t3code-cli run build && pnpm --filter \"@t3code-gateway/*\" --filter \"!@t3code-gateway/gateway\" run build",
+    "download:t3code-web": "node server/src/bin/download-t3code-web-dist.ts",
+    "package:runtime": "sh packaging/runtime/prepare.sh",
+    "screenshots": "pnpm --filter @t3code-gateway/screenshots capture",
+    "screenshots:install": "pnpm --filter @t3code-gateway/screenshots install:chromium",
+    "typecheck": "pnpm --filter \"@t3code-gateway/*\" --filter \"!@t3code-gateway/gateway\" run typecheck",
+    "lint": "vp lint --report-unused-disable-directives",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": "^24.13.1"
+  }
+}

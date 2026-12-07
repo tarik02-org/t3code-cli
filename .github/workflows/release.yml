@@ -47,6 +47,7 @@ jobs:
           permission-pull-requests: write
 
       - name: create release pr or publish package
+        id: changesets
         uses: changesets/action@v2.1.2
         with:
           github-token: ${{ steps.app-token.outputs.token }}
@@ -57,3 +58,20 @@ jobs:
           create-github-releases: true
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # The gateway is not published to npm: its release is a tag, which starts the image build.
+      # Pushed with the app token, since tags pushed with GITHUB_TOKEN start no workflows.
+      - name: tag the gateway release
+        if: steps.changesets.outputs.has-changesets == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          version="$(jq -r '.version' packages/gateway/server/package.json)"
+          tag="gateway-v${version}"
+          if ! git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            git tag "${tag}"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
+          fi
+          if ! gh release view "${tag}" >/dev/null 2>&1; then
+            gh release create "${tag}" --verify-tag --title "gateway ${version}" --generate-notes
+          fi
