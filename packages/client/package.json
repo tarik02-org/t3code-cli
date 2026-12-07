@@ -2,7 +2,7 @@
   "name": "@tarik02/t3code-client",
   "version": "0.0.0",
   "private": true,
-  "description": "A client for T3 Code servers: connections, auth, RPC, orchestration and the server's HTTP API",
+  "description": "A client for T3 Code servers: connections, auth, RPC and orchestration",
   "license": "MIT",
   "files": [
     "dist"
@@ -16,7 +16,6 @@
     "./node": "./src/node/index.ts",
     "./orchestration": "./src/orchestration/index.ts",
     "./rpc": "./src/rpc/index.ts",
-    "./server-api": "./src/server-api/index.ts",
     "./url": "./src/url/index.ts",
     "./package.json": "./package.json"
   },
@@ -56,11 +55,6 @@
         "types": "./dist/rpc.d.ts",
         "import": "./dist/rpc.js",
         "default": "./dist/rpc.js"
-      },
-      "./server-api": {
-        "types": "./dist/server-api.d.ts",
-        "import": "./dist/server-api.js",
-        "default": "./dist/server-api.js"
       },
       "./url": {
         "types": "./dist/url.d.ts",

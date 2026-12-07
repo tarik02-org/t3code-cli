@@ -2,10 +2,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { T3RpcOperations, T3RpcOperationsLive } from "../rpc/operation.ts";
-import { T3Rpc } from "../rpc/service.ts";
+import { T3CodeRpcOperations, T3CodeRpcOperationsLive } from "../rpc/operation.ts";
+import { T3CodeRpc } from "../rpc/service.ts";
 import { T3CodeRpcLayer } from "./layer.ts";
-import { T3PreparedConnectionProvider, T3PreparedConnectionProviderLive } from "./prepared.ts";
+import {
+  T3CodePreparedConnectionProvider,
+  T3CodePreparedConnectionProviderLive,
+} from "./prepared.ts";
 import { T3CodeConnectionProvider, makeT3CodeConnectionProvider } from "./service.ts";
 
 /**
@@ -16,15 +19,15 @@ export const makeT3CodeClient = Effect.fn("makeT3CodeClient")(function* (
   get: T3CodeConnectionProvider["Service"]["get"],
 ) {
   const context = yield* Layer.build(
-    T3RpcOperationsLive.pipe(
-      Layer.provideMerge(Layer.mergeAll(T3CodeRpcLayer, T3PreparedConnectionProviderLive)),
+    T3CodeRpcOperationsLive.pipe(
+      Layer.provideMerge(Layer.mergeAll(T3CodeRpcLayer, T3CodePreparedConnectionProviderLive)),
       Layer.provide(Layer.succeed(T3CodeConnectionProvider, makeT3CodeConnectionProvider(get))),
     ),
   );
   return {
-    rpc: Context.get(context, T3Rpc),
-    operations: Context.get(context, T3RpcOperations),
-    preparedConnection: Context.get(context, T3PreparedConnectionProvider),
+    rpc: Context.get(context, T3CodeRpc),
+    operations: Context.get(context, T3CodeRpcOperations),
+    preparedConnection: Context.get(context, T3CodePreparedConnectionProvider),
   };
 });
 

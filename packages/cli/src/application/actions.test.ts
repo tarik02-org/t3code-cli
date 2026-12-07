@@ -16,13 +16,10 @@ import type {
   ProjectScript,
 } from "@t3tools/contracts";
 
-import {
-  ProjectActionLookupError,
-  ProjectActionValidationError,
-} from "@tarik02/t3code-client/domain";
-import { T3Orchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeActionApplication, nextProjectScriptId } from "./actions.ts";
 import { T3TerminalApplication, type CreateTerminalInput } from "./service.ts";
+import { ProjectActionLookupError, ProjectActionValidationError } from "./error.ts";
 
 function makeProject(scripts: ReadonlyArray<ProjectScript>): OrchestrationProjectShell {
   return fromPartial({
@@ -64,7 +61,7 @@ function makeTestLayer(input: {
 }) {
   let project = input.project;
   const orchestration = Layer.succeed(
-    T3Orchestration,
+    T3CodeOrchestration,
     fromPartial<Orchestration>({
       getShellSnapshot: () => Effect.succeed(makeSnapshot(project)),
       mutateProject: (mutation: ProjectMutation) => {

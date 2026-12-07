@@ -5,9 +5,9 @@ export { T3LocalAuth, T3LocalAuthLive, makeT3LocalAuth } from "./local.ts";
 export { T3LocalAuthOrigin, T3LocalAuthOriginLive, makeT3LocalAuthOrigin } from "./local-origin.ts";
 export { T3LocalAuthToken, T3LocalAuthTokenLive, makeT3LocalAuthToken } from "./local-token.ts";
 export {
-  T3AuthPairing,
-  T3AuthPairingLive,
-  makeT3AuthPairing,
+  T3CodeAuthPairing,
+  T3CodeAuthPairingLive,
+  makeT3CodeAuthPairing,
   parsePairingUrl,
 } from "@tarik02/t3code-client/auth";
 export {

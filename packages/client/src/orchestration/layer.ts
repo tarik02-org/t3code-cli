@@ -20,19 +20,19 @@ import {
 } from "@t3tools/client-runtime/rpc";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 
-import { T3PreparedConnectionProvider } from "../connection/prepared.ts";
+import { T3CodePreparedConnectionProvider } from "../connection/prepared.ts";
 import { RpcError } from "../rpc/error.ts";
-import { T3RpcOperations } from "../rpc/operation.ts";
+import { T3CodeRpcOperations } from "../rpc/operation.ts";
 import { ThreadSnapshotRequestError } from "./error.ts";
-import { T3Orchestration, type Orchestration, type ThreadState } from "./service.ts";
+import { T3CodeOrchestration, type Orchestration, type ThreadState } from "./service.ts";
 
 const THREAD_SNAPSHOT_TIMEOUT_MS = 30_000;
 
 type HttpApiClient = Effect.Success<ReturnType<typeof makeEnvironmentHttpApiClient>>;
 
-export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* () {
-  const rpc = yield* T3RpcOperations;
-  const preparedConnectionProvider = yield* T3PreparedConnectionProvider;
+export const makeT3CodeOrchestration = Effect.fn("makeT3CodeOrchestration")(function* () {
+  const rpc = yield* T3CodeRpcOperations;
+  const preparedConnectionProvider = yield* T3CodePreparedConnectionProvider;
   const httpClient = yield* HttpClient.HttpClient;
 
   const subscribeShell = () =>
@@ -102,7 +102,7 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
         ),
       );
 
-  const dispatch = Effect.fn("T3OrchestrationLive.dispatch")(function* (
+  const dispatch = Effect.fn("T3CodeOrchestrationLive.dispatch")(function* (
     command: OrchestrationV2Command,
   ) {
     return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, (client) =>
@@ -110,25 +110,25 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
     );
   });
   const mutateProject: Orchestration["mutateProject"] = Effect.fn(
-    "T3OrchestrationLive.mutateProject",
+    "T3CodeOrchestrationLive.mutateProject",
   )(function* (mutation) {
     return yield* rpc.run(WS_METHODS.projectsMutate, (client) =>
       client[WS_METHODS.projectsMutate](mutation),
     );
   });
-  const launchThread: Orchestration["launchThread"] = Effect.fn("T3OrchestrationLive.launchThread")(
-    function* (input) {
-      return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.launchThread, (client) =>
-        client[ORCHESTRATION_V2_WS_METHODS.launchThread](input),
-      );
-    },
-  );
-  const getServerConfig = Effect.fn("T3OrchestrationLive.getServerConfig")(function* () {
+  const launchThread: Orchestration["launchThread"] = Effect.fn(
+    "T3CodeOrchestrationLive.launchThread",
+  )(function* (input) {
+    return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.launchThread, (client) =>
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread](input),
+    );
+  });
+  const getServerConfig = Effect.fn("T3CodeOrchestrationLive.getServerConfig")(function* () {
     return yield* rpc.run(WS_METHODS.serverGetConfig, (client) =>
       client[WS_METHODS.serverGetConfig]({}),
     );
   });
-  const getShellSnapshot = Effect.fn("T3OrchestrationLive.getShellSnapshot")(function* () {
+  const getShellSnapshot = Effect.fn("T3CodeOrchestrationLive.getShellSnapshot")(function* () {
     const item = yield* Stream.runHead(
       subscribeShell().pipe(Stream.filter((next) => next.kind !== "synchronized")),
     );
@@ -143,7 +143,7 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
     }
     return value.snapshot;
   });
-  const getArchivedShellSnapshot = Effect.fn("T3OrchestrationLive.getArchivedShellSnapshot")(
+  const getArchivedShellSnapshot = Effect.fn("T3CodeOrchestrationLive.getArchivedShellSnapshot")(
     function* () {
       return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, (client) =>
         client[ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]({}),
@@ -151,13 +151,13 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
     },
   );
   const searchThreads: Orchestration["searchThreads"] = Effect.fn(
-    "T3OrchestrationLive.searchThreads",
+    "T3CodeOrchestrationLive.searchThreads",
   )(function* (input) {
     return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.searchThreads, (client) =>
       client[ORCHESTRATION_V2_WS_METHODS.searchThreads](input),
     );
   });
-  const getThreadProjection = Effect.fn("T3OrchestrationLive.getThreadProjection")(function* (
+  const getThreadProjection = Effect.fn("T3CodeOrchestrationLive.getThreadProjection")(function* (
     threadId: string,
   ) {
     return yield* rpc.run(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, (client) =>
@@ -241,7 +241,7 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
     });
   };
 
-  return T3Orchestration.of({
+  return T3CodeOrchestration.of({
     dispatch,
     mutateProject,
     launchThread,
@@ -258,4 +258,4 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
   });
 });
 
-export const T3OrchestrationLive = Layer.effect(T3Orchestration, makeT3Orchestration());
+export const T3CodeOrchestrationLive = Layer.effect(T3CodeOrchestration, makeT3CodeOrchestration());

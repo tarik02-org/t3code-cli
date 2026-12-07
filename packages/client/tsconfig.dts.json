@@ -26,7 +26,6 @@
     "src/node/index.ts",
     "src/orchestration/index.ts",
     "src/rpc/index.ts",
-    "src/server-api/index.ts",
     "src/url/index.ts"
   ],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts"]

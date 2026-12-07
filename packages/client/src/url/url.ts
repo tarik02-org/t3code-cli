@@ -97,12 +97,3 @@ function normalizePathname(pathname: string) {
 function appendPathname(basePathname: string, pathname: string) {
   return `${normalizePathname(basePathname)}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
 }
-
-export const stripTrailingSlash = (url: string) => (url.endsWith("/") ? url.slice(0, -1) : url);
-
-/** `baseUrl` with `path` appended, one slash between them. */
-export const joinBaseUrl = (baseUrl: string, path: string) => {
-  const base = stripTrailingSlash(baseUrl);
-  const suffix = path.startsWith("/") ? path : `/${path}`;
-  return `${base}${suffix}`;
-};

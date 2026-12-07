@@ -21,22 +21,22 @@ import { T3CodeConnectionError } from "./error.ts";
 import { T3CodeConnectionProvider } from "./service.ts";
 import type { T3CodeConnection } from "./type.ts";
 
-export interface T3PreparedConnection extends PreparedConnection {
+export interface T3CodePreparedConnection extends PreparedConnection {
   readonly httpAuthorization: {
     readonly _tag: "Bearer";
     readonly token: string;
   };
 }
 
-export class T3PreparedConnectionProvider extends Context.Service<
-  T3PreparedConnectionProvider,
+export class T3CodePreparedConnectionProvider extends Context.Service<
+  T3CodePreparedConnectionProvider,
   {
     readonly get: Effect.Effect<
-      T3PreparedConnection,
+      T3CodePreparedConnection,
       ConnectionAttemptError | T3CodeConnectionError
     >;
   }
->()("@tarik02/t3code-client/T3PreparedConnectionProvider") {}
+>()("@tarik02/t3code-client/T3CodePreparedConnectionProvider") {}
 
 const makePreparedConnection = Effect.fn("makePreparedConnection")(function* (
   connection: T3CodeConnection,
@@ -84,7 +84,7 @@ const makePreparedConnection = Effect.fn("makePreparedConnection")(function* (
       label: descriptor.label,
       connectionId: descriptor.environmentId,
     }),
-  } satisfies T3PreparedConnection;
+  } satisfies T3CodePreparedConnection;
 });
 
 const makeT3PreparedConnectionProvider = Effect.fn("makeT3PreparedConnectionProvider")(
@@ -98,11 +98,11 @@ const makeT3PreparedConnectionProvider = Effect.fn("makeT3PreparedConnectionProv
         ),
       ),
     );
-    return T3PreparedConnectionProvider.of({ get });
+    return T3CodePreparedConnectionProvider.of({ get });
   },
 );
 
-export const T3PreparedConnectionProviderLive = Layer.effect(
-  T3PreparedConnectionProvider,
+export const T3CodePreparedConnectionProviderLive = Layer.effect(
+  T3CodePreparedConnectionProvider,
   makeT3PreparedConnectionProvider(),
 );

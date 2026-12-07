@@ -69,6 +69,6 @@ export type Orchestration = {
   ) => Stream.Stream<ThreadState, OrchestrationError, Scope.Scope>;
 };
 
-export class T3Orchestration extends Context.Service<T3Orchestration, Orchestration>()(
-  "@tarik02/t3code-client/T3Orchestration",
+export class T3CodeOrchestration extends Context.Service<T3CodeOrchestration, Orchestration>()(
+  "@tarik02/t3code-client/T3CodeOrchestration",
 ) {}

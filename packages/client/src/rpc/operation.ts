@@ -20,9 +20,9 @@ import * as Stream from "effect/Stream";
 import { RpcClientError } from "effect/rpc";
 
 import { RpcError } from "./error.ts";
-import { T3Rpc, type WsClient } from "./service.ts";
+import { T3CodeRpc, type WsClient } from "./service.ts";
 
-export type CliRpcOperationError =
+export type RpcOperationError =
   | EnvironmentAuthorizationError
   | KeybindingsConfigError
   | OrchestrationSearchThreadsError
@@ -37,32 +37,33 @@ export type CliRpcOperationError =
   | TerminalError;
 
 export const rpcRetrySchedule = Schedule.exponential("100 millis").pipe(
-  Schedule.setInputType<CliRpcOperationError | RpcError>(),
+  Schedule.setInputType<RpcOperationError | RpcError>(),
   Schedule.upTo({ times: 4 }),
   Schedule.while((metadata) => Predicate.isTagged(metadata.input, "RpcClientError")),
 );
 
-export type T3RpcOperationsService = {
+export type T3CodeRpcOperationsService = {
   readonly run: <A, R>(
     method: string,
-    operation: (client: WsClient) => Effect.Effect<A, CliRpcOperationError, R>,
+    operation: (client: WsClient) => Effect.Effect<A, RpcOperationError, R>,
   ) => Effect.Effect<A, RpcError, R>;
   readonly subscribe: <A>(
     method: string,
-    operation: (client: WsClient) => Stream.Stream<A, CliRpcOperationError>,
+    operation: (client: WsClient) => Stream.Stream<A, RpcOperationError>,
   ) => Stream.Stream<A, RpcError>;
 };
 
-export class T3RpcOperations extends Context.Service<T3RpcOperations, T3RpcOperationsService>()(
-  "@tarik02/t3code-client/T3RpcOperations",
-) {}
+export class T3CodeRpcOperations extends Context.Service<
+  T3CodeRpcOperations,
+  T3CodeRpcOperationsService
+>()("@tarik02/t3code-client/T3CodeRpcOperations") {}
 
-export const makeT3RpcOperations = Effect.fn("makeT3RpcOperations")(function* () {
-  const rpc = yield* T3Rpc;
+export const makeT3CodeRpcOperations = Effect.fn("makeT3CodeRpcOperations")(function* () {
+  const rpc = yield* T3CodeRpc;
 
-  const run: T3RpcOperationsService["run"] = <A, R>(
+  const run: T3CodeRpcOperationsService["run"] = <A, R>(
     method: string,
-    operation: (client: WsClient) => Effect.Effect<A, CliRpcOperationError, R>,
+    operation: (client: WsClient) => Effect.Effect<A, RpcOperationError, R>,
   ): Effect.Effect<A, RpcError, R> =>
     rpc.getClient.pipe(
       Effect.flatMap((client) => operation(client)),
@@ -75,9 +76,9 @@ export const makeT3RpcOperations = Effect.fn("makeT3RpcOperations")(function* ()
       ),
     );
 
-  const subscribe: T3RpcOperationsService["subscribe"] = <A>(
+  const subscribe: T3CodeRpcOperationsService["subscribe"] = <A>(
     method: string,
-    operation: (client: WsClient) => Stream.Stream<A, CliRpcOperationError>,
+    operation: (client: WsClient) => Stream.Stream<A, RpcOperationError>,
   ): Stream.Stream<A, RpcError> =>
     Stream.unwrap(rpc.getClient.pipe(Effect.map((client) => operation(client)))).pipe(
       Stream.tapError((error) =>
@@ -89,15 +90,15 @@ export const makeT3RpcOperations = Effect.fn("makeT3RpcOperations")(function* ()
       ),
     );
 
-  return T3RpcOperations.of({
+  return T3CodeRpcOperations.of({
     run,
     subscribe,
   });
 });
 
-export const T3RpcOperationsLive = Layer.effect(T3RpcOperations, makeT3RpcOperations());
+export const T3CodeRpcOperationsLive = Layer.effect(T3CodeRpcOperations, makeT3CodeRpcOperations());
 
-function toRpcError(error: CliRpcOperationError, method: string): RpcError {
+function toRpcError(error: RpcOperationError, method: string): RpcError {
   return new RpcError({
     message: error.message,
     method,

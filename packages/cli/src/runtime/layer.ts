@@ -8,26 +8,26 @@ import { T3AuthLive } from "../auth/layer.ts";
 import { T3LocalAuthLive } from "../auth/local.ts";
 import { T3LocalAuthOriginLive } from "../auth/local-origin.ts";
 import { T3LocalAuthTokenLive } from "../auth/local-token.ts";
-import { T3AuthPairingLive } from "@tarik02/t3code-client/auth";
-import { T3AuthTransportLive } from "@tarik02/t3code-client/auth";
+import { T3CodeAuthPairingLive } from "@tarik02/t3code-client/auth";
+import { T3CodeAuthTransportLive } from "@tarik02/t3code-client/auth";
 import * as Config from "../config/config.ts";
 import * as Credential from "../config/credential/service.ts";
 import * as Selection from "../config/selection/service.ts";
 import { T3CodeConnectionError } from "@tarik02/t3code-client/connection";
-import { T3PreparedConnectionProviderLive } from "@tarik02/t3code-client/connection";
+import { T3CodePreparedConnectionProviderLive } from "@tarik02/t3code-client/connection";
 import {
   T3CodeConnectionProvider,
   makeT3CodeConnectionProvider,
 } from "@tarik02/t3code-client/connection";
-import { T3OrchestrationLive } from "@tarik02/t3code-client/orchestration";
-import { T3RpcLive } from "@tarik02/t3code-client/rpc";
-import { T3RpcOperationsLive } from "@tarik02/t3code-client/rpc";
-import { T3RpcSessionFactoryLive } from "@tarik02/t3code-client/rpc";
+import { T3CodeOrchestrationLive } from "@tarik02/t3code-client/orchestration";
+import { T3CodeRpcLive } from "@tarik02/t3code-client/rpc";
+import { T3CodeRpcOperationsLive } from "@tarik02/t3code-client/rpc";
+import { T3CodeRpcSessionFactoryLive } from "@tarik02/t3code-client/rpc";
 import { NodeSqlClientFactoryLive } from "../sql/node-sqlite-client.ts";
 import { NodeCliPathLayer } from "../cli-path/layer.ts";
 
 export const T3ConfigLayer = Config.layer.pipe(Layer.provide(Credential.layer));
-export const T3AuthTransportLayer = T3AuthTransportLive.pipe(
+export const T3AuthTransportLayer = T3CodeAuthTransportLive.pipe(
   Layer.provide(NodeHttpClient.layerUndici),
 );
 export const T3LocalAuthOriginLayer = T3LocalAuthOriginLive;
@@ -37,7 +37,7 @@ export const T3LocalAuthTokenLayer = T3LocalAuthTokenLive.pipe(
 export const T3LocalAuthLayer = T3LocalAuthLive.pipe(
   Layer.provide(Layer.mergeAll(T3LocalAuthOriginLayer, T3LocalAuthTokenLayer)),
 );
-export const T3AuthPairingLayer = T3AuthPairingLive.pipe(Layer.provide(T3AuthTransportLayer));
+export const T3AuthPairingLayer = T3CodeAuthPairingLive.pipe(Layer.provide(T3AuthTransportLayer));
 export const T3AuthLayer = T3AuthLive.pipe(
   Layer.provide(
     Layer.mergeAll(T3ConfigLayer, T3AuthTransportLayer, T3LocalAuthLayer, T3AuthPairingLayer),
@@ -65,19 +65,19 @@ const T3ConfigConnectionProviderLayer = Layer.effect(
   }),
 ).pipe(Layer.provide(T3ConfigLayer));
 
-const T3PreparedConnectionLayer = T3PreparedConnectionProviderLive.pipe(
+const T3PreparedConnectionLayer = T3CodePreparedConnectionProviderLive.pipe(
   Layer.provide(Layer.mergeAll(T3ConfigConnectionProviderLayer, NodeHttpClient.layerUndici)),
 );
-const T3RpcLayer = T3RpcLive.pipe(
+const T3RpcLayer = T3CodeRpcLive.pipe(
   Layer.provide(
     Layer.mergeAll(
       T3PreparedConnectionLayer,
-      T3RpcSessionFactoryLive.pipe(Layer.provide(NodeSocket.layerWebSocketConstructor)),
+      T3CodeRpcSessionFactoryLive.pipe(Layer.provide(NodeSocket.layerWebSocketConstructor)),
     ),
   ),
 );
-const T3RpcOperationsLayer = T3RpcOperationsLive.pipe(Layer.provide(T3RpcLayer));
-export const T3OrchestrationLayer = T3OrchestrationLive.pipe(
+const T3RpcOperationsLayer = T3CodeRpcOperationsLive.pipe(Layer.provide(T3RpcLayer));
+export const T3OrchestrationLayer = T3CodeOrchestrationLive.pipe(
   Layer.provide(
     Layer.mergeAll(T3RpcOperationsLayer, T3PreparedConnectionLayer, NodeHttpClient.layerUndici),
   ),

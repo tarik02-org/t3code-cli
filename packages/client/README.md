@@ -6,16 +6,15 @@ It bundles the parts of T3 Code it uses, so the only dependencies are `effect` a
 
 ## Modules
 
-| Import                                 | What it holds                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `@tarik02/t3code-client/connection`    | A connection to one server: `T3CodeConnectionProvider`, `makeT3CodeClient`, the RPC layer  |
-| `@tarik02/t3code-client/node`          | The Node HTTP and WebSocket layers a connection runs on                                    |
-| `@tarik02/t3code-client/rpc`           | The WebSocket RPC session and its operations                                               |
-| `@tarik02/t3code-client/orchestration` | `T3Orchestration`: projects, threads and their snapshots                                   |
-| `@tarik02/t3code-client/auth`          | Pairing (`T3AuthPairing`) and the auth transport                                           |
-| `@tarik02/t3code-client/server-api`    | The HTTP API an admin token drives: descriptor, sessions, pairing credentials, MCP clients |
-| `@tarik02/t3code-client/domain`        | Thread lifecycle, model configuration and their errors                                     |
-| `@tarik02/t3code-client/url`           | Server URL helpers                                                                         |
-| `@tarik02/t3code-client/contracts`     | T3 Code's contracts (schemas and types)                                                    |
+| Import                                 | What it holds                                                                             |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `@tarik02/t3code-client/connection`    | A connection to one server: `T3CodeConnectionProvider`, `makeT3CodeClient`, the RPC layer |
+| `@tarik02/t3code-client/node`          | The Node HTTP and WebSocket layers a connection runs on                                   |
+| `@tarik02/t3code-client/rpc`           | The WebSocket RPC session and its operations                                              |
+| `@tarik02/t3code-client/orchestration` | `T3CodeOrchestration`: projects, threads and their snapshots                              |
+| `@tarik02/t3code-client/auth`          | Pairing (`T3CodeAuthPairing`) and the auth transport                                      |
+| `@tarik02/t3code-client/domain`        | Thread lifecycle, model configuration and their errors                                    |
+| `@tarik02/t3code-client/url`           | Server URL helpers                                                                        |
+| `@tarik02/t3code-client/contracts`     | T3 Code's contracts (schemas and types)                                                   |
 
 Pairing accepts T3 client presentation metadata. Automation clients should identify themselves as bots, with a label users recognize in T3 Code (`clientMetadata: { label, deviceType: "bot", os }`).

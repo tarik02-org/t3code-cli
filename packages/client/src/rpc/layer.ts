@@ -10,10 +10,10 @@ import * as Scope from "effect/Scope";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import { T3CodeConnectionError } from "../connection/error.ts";
-import { T3PreparedConnectionProvider } from "../connection/prepared.ts";
+import { T3CodePreparedConnectionProvider } from "../connection/prepared.ts";
 import { RpcError } from "./error.ts";
-import { T3RpcSessionFactory } from "./session.ts";
-import { T3Rpc, type T3RpcService, type WsClient } from "./service.ts";
+import { T3CodeRpcSessionFactory } from "./session.ts";
+import { T3CodeRpc, type T3CodeRpcService, type WsClient } from "./service.ts";
 
 const connectionRetrySchedule = Schedule.exponential("100 millis").pipe(
   Schedule.setInputType<ConnectionAttemptError | T3CodeConnectionError>(),
@@ -26,16 +26,16 @@ type Connection = {
   readonly client: WsClient;
 };
 
-export const makeT3RpcLayer: () => Effect.Effect<
-  T3RpcService,
+export const makeT3CodeRpc: () => Effect.Effect<
+  T3CodeRpcService,
   never,
-  T3PreparedConnectionProvider | T3RpcSessionFactory | Scope.Scope
-> = Effect.fn("makeT3RpcLayer")(function* () {
-  const preparedConnectionProvider = yield* T3PreparedConnectionProvider;
-  const sessions = yield* T3RpcSessionFactory;
+  T3CodePreparedConnectionProvider | T3CodeRpcSessionFactory | Scope.Scope
+> = Effect.fn("makeT3CodeRpc")(function* () {
+  const preparedConnectionProvider = yield* T3CodePreparedConnectionProvider;
+  const sessions = yield* T3CodeRpcSessionFactory;
   const parentScope = yield* Scope.Scope;
   const connection = yield* SynchronizedRef.make(Option.none<Connection>());
-  const openConnection = Effect.fn("T3RpcLive.openConnection")(function* () {
+  const openConnection = Effect.fn("T3CodeRpcLive.openConnection")(function* () {
     const scope = yield* Scope.fork(parentScope);
     return yield* Effect.gen(function* () {
       const prepared = yield* preparedConnectionProvider.get;
@@ -64,14 +64,14 @@ export const makeT3RpcLayer: () => Effect.Effect<
     );
   });
 
-  const disconnect = Effect.fn("T3RpcLive.disconnect")(function* () {
+  const disconnect = Effect.fn("T3CodeRpcLive.disconnect")(function* () {
     const current = yield* SynchronizedRef.getAndSet(connection, Option.none<Connection>());
     if (Option.isSome(current)) {
       yield* Scope.close(current.value.scope, Exit.void);
     }
   });
 
-  const getClient = Effect.fn("T3RpcLive.getClient")(function* () {
+  const getClient = Effect.fn("T3CodeRpcLive.getClient")(function* () {
     return yield* SynchronizedRef.modifyEffect(connection, (current) => {
       if (Option.isSome(current)) {
         return Effect.succeed([current.value.client, current] as const);
@@ -80,13 +80,13 @@ export const makeT3RpcLayer: () => Effect.Effect<
     });
   });
 
-  return T3Rpc.of({
+  return T3CodeRpc.of({
     getClient: getClient(),
     disconnect: disconnect(),
     reconnect: disconnect().pipe(Effect.andThen(getClient())),
   });
 });
 
-export const T3RpcLive = Layer.effectContext(
-  makeT3RpcLayer().pipe(Effect.map((rpc) => Context.make(T3Rpc, rpc))),
+export const T3CodeRpcLive = Layer.effectContext(
+  makeT3CodeRpc().pipe(Effect.map((rpc) => Context.make(T3CodeRpc, rpc))),
 );

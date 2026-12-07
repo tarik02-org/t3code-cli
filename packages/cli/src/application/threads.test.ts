@@ -16,7 +16,7 @@ import type {
 
 import * as CliRuntime from "../cli/runtime/service.ts";
 import { t3CliEnvConfigLayer } from "../config/env/env.test-utils.ts";
-import { T3Orchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeThreadApplication } from "./threads.ts";
 
 function makeThread(
@@ -47,7 +47,7 @@ function makeOrchestrationLayer(input: {
   readonly onDispatch?: (command: OrchestrationV2Command) => void;
 }) {
   return Layer.succeed(
-    T3Orchestration,
+    T3CodeOrchestration,
     fromPartial<Orchestration>({
       getShellSnapshot: () => Effect.succeed(input.active ?? makeSnapshot([])),
       getArchivedShellSnapshot: () => Effect.succeed(input.archived ?? makeSnapshot([])),
@@ -60,7 +60,7 @@ function makeOrchestrationLayer(input: {
   );
 }
 
-const testLayer = (orchestration: Layer.Layer<T3Orchestration>) =>
+const testLayer = (orchestration: Layer.Layer<T3CodeOrchestration>) =>
   Layer.mergeAll(
     orchestration,
     Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),

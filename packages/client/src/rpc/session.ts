@@ -25,14 +25,14 @@ interface T3RpcSession {
   readonly closed: Effect.Effect<never, ConnectionTransientError>;
 }
 
-export class T3RpcSessionFactory extends Context.Service<
-  T3RpcSessionFactory,
+export class T3CodeRpcSessionFactory extends Context.Service<
+  T3CodeRpcSessionFactory,
   {
     readonly connect: (
       connection: PreparedConnection,
     ) => Effect.Effect<T3RpcSession, ConnectionAttemptError, Scope.Scope>;
   }
->()("@tarik02/t3code-client/T3RpcSessionFactory") {}
+>()("@tarik02/t3code-client/T3CodeRpcSessionFactory") {}
 
 type SessionRpcError =
   | Effect.Error<ReturnType<CliWsClient[typeof WS_METHODS.serverGetConfig]>>
@@ -41,7 +41,7 @@ type SessionRpcError =
 const makeT3RpcSessionFactory = Effect.fn("makeT3RpcSessionFactory")(function* () {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
 
-  const connect: T3RpcSessionFactory["Service"]["connect"] = Effect.fnUntraced(function* (
+  const connect: T3CodeRpcSessionFactory["Service"]["connect"] = Effect.fnUntraced(function* (
     connection: PreparedConnection,
   ) {
     yield* Effect.annotateCurrentSpan({
@@ -80,7 +80,7 @@ const makeT3RpcSessionFactory = Effect.fn("makeT3RpcSessionFactory")(function* (
       Layer.provide(
         Layer.mergeAll(
           socketLayer,
-          RpcSerializationJson.layerJson,
+          RpcSerializationJson.T3CodeRpcSerializationLive,
           Layer.succeed(RpcClient.ConnectionHooks, hooks),
         ),
       ),
@@ -121,10 +121,13 @@ const makeT3RpcSessionFactory = Effect.fn("makeT3RpcSessionFactory")(function* (
     } satisfies T3RpcSession;
   });
 
-  return T3RpcSessionFactory.of({ connect });
+  return T3CodeRpcSessionFactory.of({ connect });
 });
 
-export const T3RpcSessionFactoryLive = Layer.effect(T3RpcSessionFactory, makeT3RpcSessionFactory());
+export const T3CodeRpcSessionFactoryLive = Layer.effect(
+  T3CodeRpcSessionFactory,
+  makeT3RpcSessionFactory(),
+);
 
 function catchSessionRpcErrors<A, R>(
   effect: Effect.Effect<A, SessionRpcError, R>,

@@ -4,22 +4,22 @@ import * as Layer from "effect/Layer";
 import { Url } from "effect/http";
 
 import { AuthPairingUrlError, AuthTransportError } from "./error.ts";
-import { T3AuthTransport } from "./transport.ts";
+import { T3CodeAuthTransport } from "./transport.ts";
 import type { AuthPairInput, PairingUrl, PairResult } from "./type.ts";
 
-export class T3AuthPairing extends Context.Service<
-  T3AuthPairing,
+export class T3CodeAuthPairing extends Context.Service<
+  T3CodeAuthPairing,
   {
     readonly pair: (
       input: AuthPairInput,
     ) => Effect.Effect<PairResult, AuthPairingUrlError | AuthTransportError>;
   }
->()("@tarik02/t3code-client/T3AuthPairing") {}
+>()("@tarik02/t3code-client/T3CodeAuthPairing") {}
 
-export const makeT3AuthPairing = Effect.fn("makeT3AuthPairing")(function* () {
-  const transport = yield* T3AuthTransport;
+export const makeT3CodeAuthPairing = Effect.fn("makeT3CodeAuthPairing")(function* () {
+  const transport = yield* T3CodeAuthTransport;
 
-  const pair = Effect.fn("T3AuthPairingLive.pair")(function* (input: AuthPairInput) {
+  const pair = Effect.fn("T3CodeAuthPairingLive.pair")(function* (input: AuthPairInput) {
     const parsed = yield* parsePairingUrl(input.pairingUrl);
     const result = yield* transport.bootstrapBearer({
       ...parsed,
@@ -33,10 +33,10 @@ export const makeT3AuthPairing = Effect.fn("makeT3AuthPairing")(function* () {
     };
   });
 
-  return T3AuthPairing.of({ pair });
+  return T3CodeAuthPairing.of({ pair });
 });
 
-export const T3AuthPairingLive = Layer.effect(T3AuthPairing, makeT3AuthPairing());
+export const T3CodeAuthPairingLive = Layer.effect(T3CodeAuthPairing, makeT3CodeAuthPairing());
 
 export function parsePairingUrl(value: string): Effect.Effect<PairingUrl, AuthPairingUrlError> {
   return Effect.gen(function* () {

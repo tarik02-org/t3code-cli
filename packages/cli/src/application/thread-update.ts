@@ -4,7 +4,7 @@ import type { ModelSelection } from "@t3tools/contracts";
 
 import { ThreadEventError, ThreadWorktreeError } from "@tarik02/t3code-client/domain";
 import { liveRun } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import { mergeModelOptions, resolveUpdateModelSelection } from "./model-selection.ts";
 import type { DispatchResult, UpdateThreadInput } from "./service.ts";
 import {
@@ -14,7 +14,7 @@ import {
 
 export function makeUpdateThread() {
   return Effect.fn("T3ApplicationLive.updateThread")(function* (input: UpdateThreadInput) {
-    const orchestration = yield* T3Orchestration;
+    const orchestration = yield* T3CodeOrchestration;
     const crypto = yield* SecureRandom.SecureRandom;
     const hasProvider = input.provider !== undefined && input.provider.length > 0;
     const hasModel = input.model !== undefined && input.model.length > 0;

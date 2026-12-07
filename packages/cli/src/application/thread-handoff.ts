@@ -5,7 +5,7 @@ import * as Stream from "effect/Stream";
 
 import { ThreadWorktreeError } from "@tarik02/t3code-client/domain";
 import { isRunTerminal, liveRun } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import type { ApplicationError } from "./error.ts";
 import type { HandoffThreadInput, HandoffThreadResult, SendThreadInput } from "./service.ts";
 import {
@@ -30,7 +30,7 @@ type SendMessage = (
  */
 export function makeHandoffThread(sendMessage: SendMessage) {
   return Effect.fn("T3ApplicationLive.handoffThread")(function* (input: HandoffThreadInput) {
-    const orchestration = yield* T3Orchestration;
+    const orchestration = yield* T3CodeOrchestration;
     const crypto = yield* SecureRandom.SecureRandom;
     const withCrypto = Effect.provideService(SecureRandom.SecureRandom, crypto);
     const step = input.onStep ?? (() => Effect.void);

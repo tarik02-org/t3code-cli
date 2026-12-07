@@ -4,26 +4,23 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { WS_METHODS, type TerminalSummary } from "@t3tools/contracts";
 
-import {
-  ProjectLookupError,
-  TerminalLookupError,
-  ThreadLookupError,
-} from "@tarik02/t3code-client/domain";
+import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
 import { findProjectById } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import { RpcError } from "@tarik02/t3code-client/rpc";
-import { T3RpcOperations } from "@tarik02/t3code-client/rpc";
+import { T3CodeRpcOperations } from "@tarik02/t3code-client/rpc";
 import {
   T3TerminalApplication,
   type T3TerminalApplicationService,
   type CreateTerminalInput,
   type TerminalRef,
 } from "./service.ts";
+import { TerminalLookupError } from "./error.ts";
 
 export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
-  const orchestration = yield* T3Orchestration;
-  const rpc = yield* T3RpcOperations;
+  const orchestration = yield* T3CodeOrchestration;
+  const rpc = yield* T3CodeRpcOperations;
 
   const attachTerminal: T3TerminalApplicationService["attachTerminal"] = (input) =>
     rpc.subscribe(WS_METHODS.terminalAttach, (client) =>

@@ -22,7 +22,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 
 import { CliRuntime } from "../cli/runtime/service.ts";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import {
   ProjectLookupError,
   ThreadLookupError,
@@ -76,21 +76,23 @@ import {
 import { waitForShellSequence } from "./shell-sequence.ts";
 
 export const makeThreadApplication = Effect.fn("makeThreadApplication")(function* () {
-  const orchestration = yield* T3Orchestration;
+  const orchestration = yield* T3CodeOrchestration;
   const crypto = yield* SecureRandom.SecureRandom;
   const path = yield* Path.Path;
   const cliRuntime = yield* CliRuntime;
   const withCrypto = Effect.provideService(SecureRandom.SecureRandom, crypto);
   const awaitShellSequence = (sequence: number) =>
-    waitForShellSequence({ sequence }).pipe(Effect.provideService(T3Orchestration, orchestration));
+    waitForShellSequence({ sequence }).pipe(
+      Effect.provideService(T3CodeOrchestration, orchestration),
+    );
   const awaitThreadCompletion = (threadId: string) =>
     waitForThreadUntilComplete({ threadId }).pipe(
-      Effect.provideService(T3Orchestration, orchestration),
+      Effect.provideService(T3CodeOrchestration, orchestration),
     );
   const streamThreadEvents = (threadId: string) =>
-    watchThreadEvents({ threadId }).pipe(Stream.provideService(T3Orchestration, orchestration));
+    watchThreadEvents({ threadId }).pipe(Stream.provideService(T3CodeOrchestration, orchestration));
   const loadThreads = (include: ListThreadsInclude) =>
-    loadThreadsSnapshot(include).pipe(Effect.provideService(T3Orchestration, orchestration));
+    loadThreadsSnapshot(include).pipe(Effect.provideService(T3CodeOrchestration, orchestration));
   const listThreads = Effect.fn("T3ApplicationLive.listThreads")(function* (
     projectRef: string,
     options?: {
@@ -282,7 +284,7 @@ export const makeThreadApplication = Effect.fn("makeThreadApplication")(function
   });
   const updateThread: T3ThreadApplicationService["updateThread"] = (input) =>
     makeUpdateThread()(input).pipe(
-      Effect.provideService(T3Orchestration, orchestration),
+      Effect.provideService(T3CodeOrchestration, orchestration),
       withCrypto,
     );
   const startThread = Effect.fn("T3ApplicationLive.startThread")(function* (
@@ -383,11 +385,11 @@ export const makeThreadApplication = Effect.fn("makeThreadApplication")(function
   });
   const handoffThread: T3ThreadApplicationService["handoffThread"] = (input) =>
     makeHandoffThread((message) => sendThread(message, { until: "dispatch" }))(input).pipe(
-      Effect.provideService(T3Orchestration, orchestration),
+      Effect.provideService(T3CodeOrchestration, orchestration),
       withCrypto,
     );
   const queue = yield* makeThreadQueue().pipe(
-    Effect.provideService(T3Orchestration, orchestration),
+    Effect.provideService(T3CodeOrchestration, orchestration),
     withCrypto,
   );
   const watchThread = (threadId: string) => streamThreadEvents(threadId);
@@ -491,7 +493,7 @@ export type ThreadTranscript = {
 const loadThreadsSnapshot = Effect.fn("loadThreadsSnapshot")(function* (
   include: ListThreadsInclude,
 ) {
-  const orchestration = yield* T3Orchestration;
+  const orchestration = yield* T3CodeOrchestration;
   if (include === "active") {
     return yield* orchestration.getShellSnapshot();
   }

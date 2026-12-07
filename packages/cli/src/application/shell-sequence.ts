@@ -3,12 +3,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
 
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import { RpcError } from "@tarik02/t3code-client/rpc";
 
 export function waitForShellSequence(input: { readonly sequence: number }) {
   return Effect.gen(function* () {
-    const orchestration = yield* T3Orchestration;
+    const orchestration = yield* T3CodeOrchestration;
     const sequence = yield* orchestration.watchShellSequence().pipe(
       Stream.filter((snapshotSequence) => snapshotSequence >= input.sequence),
       Stream.runHead,

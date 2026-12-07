@@ -10,14 +10,9 @@ import {
   type ProjectScript,
 } from "@t3tools/contracts";
 
-import {
-  ProjectActionLookupError,
-  ProjectActionValidationError,
-  ProjectLookupError,
-  ThreadLookupError,
-} from "@tarik02/t3code-client/domain";
+import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
 import { findProjectById, resolveProjectScope } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import { makeProjectScriptsUpdateMutation } from "./project-commands.ts";
 import {
   T3ActionApplication,
@@ -27,6 +22,7 @@ import {
   type T3ActionApplicationService,
   type UpdateProjectActionInput,
 } from "./service.ts";
+import { ProjectActionLookupError, ProjectActionValidationError } from "./error.ts";
 
 const DEFAULT_ACTION_ICON = "play";
 const isScriptRunCommand = Schema.is(SCRIPT_RUN_COMMAND_PATTERN);
@@ -34,7 +30,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type MutablePartial<T> = { -readonly [K in keyof T]?: T[K] };
 
 export const makeActionApplication = Effect.fn("makeActionApplication")(function* () {
-  const orchestration = yield* T3Orchestration;
+  const orchestration = yield* T3CodeOrchestration;
   const terminalApplication = yield* T3TerminalApplication;
   const crypto = yield* SecureRandom.SecureRandom;
   const path = yield* Path.Path;

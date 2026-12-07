@@ -35,38 +35,6 @@ export class ThreadLookupError extends Schema.TaggedError<ThreadLookupError>()(
   },
 ) {}
 
-export class QueuedRunError extends Schema.TaggedError<QueuedRunError>()("QueuedRunError", {
-  message: Schema.String,
-  threadId: Schema.String,
-  runId: Schema.String,
-}) {}
-
-export class TerminalLookupError extends Schema.TaggedError<TerminalLookupError>()(
-  "TerminalLookupError",
-  {
-    message: Schema.String,
-    threadId: Schema.String,
-    terminalId: Schema.String,
-  },
-) {}
-
-export class ProjectActionLookupError extends Schema.TaggedError<ProjectActionLookupError>()(
-  "ProjectActionLookupError",
-  {
-    message: Schema.String,
-    projectId: Schema.String,
-    selector: Schema.String,
-  },
-) {}
-
-export class ProjectActionValidationError extends Schema.TaggedError<ProjectActionValidationError>()(
-  "ProjectActionValidationError",
-  {
-    message: Schema.String,
-    projectId: Schema.String,
-  },
-) {}
-
 export class ThreadWorktreeError extends Schema.TaggedError<ThreadWorktreeError>()(
   "ThreadWorktreeError",
   {
@@ -81,8 +49,4 @@ export type DomainError =
   | ThreadEventError
   | ThreadSessionError
   | ThreadLookupError
-  | ThreadWorktreeError
-  | QueuedRunError
-  | TerminalLookupError
-  | ProjectActionLookupError
-  | ProjectActionValidationError;
+  | ThreadWorktreeError;

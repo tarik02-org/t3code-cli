@@ -23,8 +23,8 @@ export type AuthTransportConnection = {
   readonly token: string;
 };
 
-export class T3AuthTransport extends Context.Service<
-  T3AuthTransport,
+export class T3CodeAuthTransport extends Context.Service<
+  T3CodeAuthTransport,
   {
     readonly bootstrapBearer: (input: {
       readonly baseUrl: string;
@@ -38,7 +38,7 @@ export class T3AuthTransport extends Context.Service<
       connection: AuthTransportConnection,
     ) => Effect.Effect<AuthWebSocketTicketResult, AuthTransportError>;
   }
->()("@tarik02/t3code-client/T3AuthTransport") {}
+>()("@tarik02/t3code-client/T3CodeAuthTransport") {}
 
 const makeT3AuthTransport = Effect.fn("makeT3AuthTransport")(function* () {
   const httpClient = yield* HttpClient.HttpClient;
@@ -108,14 +108,14 @@ const makeT3AuthTransport = Effect.fn("makeT3AuthTransport")(function* () {
     } satisfies AuthWebSocketTicketResult;
   });
 
-  return T3AuthTransport.of({
+  return T3CodeAuthTransport.of({
     bootstrapBearer,
     getSession,
     issueWebSocketTicket,
   });
 });
 
-export const T3AuthTransportLive = Layer.effect(T3AuthTransport, makeT3AuthTransport());
+export const T3CodeAuthTransportLive = Layer.effect(T3CodeAuthTransport, makeT3AuthTransport());
 
 function inferRole(scope: string): AuthBearerBootstrapResult["role"] {
   return scope.split(/\s+/u).includes("access:write") ? "owner" : "client";

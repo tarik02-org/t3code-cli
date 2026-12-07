@@ -11,9 +11,9 @@ import type { UrlError } from "@tarik02/t3code-client/url";
 import { T3Config } from "../config/config.ts";
 import { AuthConfigError } from "./error.ts";
 import { T3LocalAuth } from "./local.ts";
-import { T3AuthPairing } from "@tarik02/t3code-client/auth";
+import { T3CodeAuthPairing } from "@tarik02/t3code-client/auth";
 import { T3Auth } from "./service.ts";
-import { T3AuthTransport } from "@tarik02/t3code-client/auth";
+import { T3CodeAuthTransport } from "@tarik02/t3code-client/auth";
 import type { AuthConfigInput, AuthEnvironmentListItem, AuthResolvedConfig } from "./type.ts";
 
 const mapConfigError = (error: ConfigError | UrlError) =>
@@ -21,9 +21,9 @@ const mapConfigError = (error: ConfigError | UrlError) =>
 
 export const makeT3Auth = Effect.fn("makeT3Auth")(function* () {
   const config = yield* T3Config;
-  const transport = yield* T3AuthTransport;
+  const transport = yield* T3CodeAuthTransport;
   const localAuth = yield* T3LocalAuth;
-  const pairing = yield* T3AuthPairing;
+  const pairing = yield* T3CodeAuthPairing;
 
   const status = Effect.fn("T3AuthLive.status")(function* () {
     const resolved = yield* config.resolve().pipe(Effect.mapError(mapConfigError));

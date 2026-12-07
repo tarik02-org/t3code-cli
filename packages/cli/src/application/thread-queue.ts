@@ -3,9 +3,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
-import { QueuedRunError } from "@tarik02/t3code-client/domain";
 import { liveRun } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import {
   makeQueueResumeCommand,
   makeQueuedRunCancelCommand,
@@ -13,6 +12,7 @@ import {
   makeQueuedRunReorderCommand,
   makeQueuedRunSteerCommand,
 } from "./thread-commands.ts";
+import { QueuedRunError } from "./error.ts";
 
 export type QueuedRun = {
   readonly runId: string;
@@ -46,7 +46,7 @@ export function queuedRuns(projection: OrchestrationV2ThreadProjection): Readonl
 }
 
 export const makeThreadQueue = Effect.fn("makeThreadQueue")(function* () {
-  const orchestration = yield* T3Orchestration;
+  const orchestration = yield* T3CodeOrchestration;
   const crypto = yield* SecureRandom.SecureRandom;
   const withCrypto = Effect.provideService(SecureRandom.SecureRandom, crypto);
 

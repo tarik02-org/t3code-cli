@@ -1,12 +1,14 @@
 import * as Layer from "effect/Layer";
 
-import { T3PreparedConnectionProviderLive } from "./prepared.ts";
-import { T3RpcLive } from "../rpc/layer.ts";
-import { T3RpcSessionFactoryLive } from "../rpc/session.ts";
+import { T3CodePreparedConnectionProviderLive } from "./prepared.ts";
+import { T3CodeRpcLive } from "../rpc/layer.ts";
+import { T3CodeRpcSessionFactoryLive } from "../rpc/session.ts";
 
 export function makeT3CodeRpcLayer() {
-  return T3RpcLive.pipe(
-    Layer.provide(Layer.mergeAll(T3PreparedConnectionProviderLive, T3RpcSessionFactoryLive)),
+  return T3CodeRpcLive.pipe(
+    Layer.provide(
+      Layer.mergeAll(T3CodePreparedConnectionProviderLive, T3CodeRpcSessionFactoryLive),
+    ),
   );
 }
 

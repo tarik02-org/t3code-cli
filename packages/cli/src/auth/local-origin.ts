@@ -9,7 +9,7 @@ import { loadT3CliEnv } from "../config/env/env.ts";
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { AuthLocalError } from "./error.ts";
 import { resolveLocalBaseDir } from "./local-base-dir.ts";
-import { decodeAuthLocalRuntimeStateFromJson } from "@tarik02/t3code-client/auth";
+import { decodeAuthLocalRuntimeStateFromJson } from "./local-schema.ts";
 import type { LocalAuthOriginInput } from "./type.ts";
 
 export class T3LocalAuthOrigin extends Context.Service<

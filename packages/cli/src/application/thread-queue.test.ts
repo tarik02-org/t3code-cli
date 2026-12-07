@@ -13,9 +13,9 @@ import type {
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 
-import { QueuedRunError } from "@tarik02/t3code-client/domain";
-import { T3Orchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeThreadQueue, queuedRuns } from "./thread-queue.ts";
+import { QueuedRunError } from "./error.ts";
 
 const requestedAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 
@@ -40,7 +40,7 @@ function makeLayer(
   return Layer.mergeAll(
     Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
     Layer.succeed(
-      T3Orchestration,
+      T3CodeOrchestration,
       fromPartial<Orchestration>({
         getThreadProjection: () => Effect.succeed(projection),
         dispatch: (command: OrchestrationV2Command) => {

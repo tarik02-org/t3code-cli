@@ -4,13 +4,13 @@ import * as Stream from "effect/Stream";
 
 import { ThreadSessionError } from "@tarik02/t3code-client/domain";
 import { isThreadActive, threadStatus } from "@tarik02/t3code-client/domain";
-import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import type { WaitEvent } from "./service.ts";
 
 export function watchThread(input: { readonly threadId: string }) {
   return Stream.unwrap(
     Effect.gen(function* () {
-      const orchestration = yield* T3Orchestration;
+      const orchestration = yield* T3CodeOrchestration;
       return Stream.scoped(
         orchestration.watchThread(input.threadId).pipe(
           Stream.flatMap((state) => {
