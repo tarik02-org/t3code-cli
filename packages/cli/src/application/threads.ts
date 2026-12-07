@@ -22,19 +22,19 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 
 import { CliRuntime } from "../cli/runtime/service.ts";
-import { T3Orchestration } from "@t3code-tools/client/orchestration";
+import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
 import {
   ProjectLookupError,
   ThreadLookupError,
   ThreadSessionError,
-} from "@t3code-tools/client/domain";
-import { resolveProjectScope } from "@t3code-tools/client/domain";
+} from "@tarik02/t3code-client/domain";
+import { resolveProjectScope } from "@tarik02/t3code-client/domain";
 import {
   liveRun,
   threadLastError,
   threadStatus,
   type ThreadLifecycleStatus,
-} from "@t3code-tools/client/domain";
+} from "@tarik02/t3code-client/domain";
 import { mergeModelOptions } from "./model-selection.ts";
 import type {
   CallbackThreadInput,

@@ -4,12 +4,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { normalizeHttpBaseUrl } from "@t3code-tools/client/url";
+import { normalizeHttpBaseUrl } from "@tarik02/t3code-client/url";
 import { loadT3CliEnv } from "../config/env/env.ts";
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { AuthLocalError } from "./error.ts";
 import { resolveLocalBaseDir } from "./local-base-dir.ts";
-import { decodeAuthLocalRuntimeStateFromJson } from "@t3code-tools/client/auth";
+import { decodeAuthLocalRuntimeStateFromJson } from "@tarik02/t3code-client/auth";
 import type { LocalAuthOriginInput } from "./type.ts";
 
 export class T3LocalAuthOrigin extends Context.Service<

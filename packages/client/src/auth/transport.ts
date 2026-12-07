@@ -38,7 +38,7 @@ export class T3AuthTransport extends Context.Service<
       connection: AuthTransportConnection,
     ) => Effect.Effect<AuthWebSocketTicketResult, AuthTransportError>;
   }
->()("@t3code-tools/client/T3AuthTransport") {}
+>()("@tarik02/t3code-client/T3AuthTransport") {}
 
 const makeT3AuthTransport = Effect.fn("makeT3AuthTransport")(function* () {
   const httpClient = yield* HttpClient.HttpClient;

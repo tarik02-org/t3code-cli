@@ -1,4 +1,4 @@
-import type { DomainError } from "@t3code-tools/client/domain";
-import type { OrchestrationError } from "@t3code-tools/client/orchestration";
+import type { DomainError } from "@tarik02/t3code-client/domain";
+import type { OrchestrationError } from "@tarik02/t3code-client/orchestration";
 
 export type ApplicationError = DomainError | OrchestrationError;

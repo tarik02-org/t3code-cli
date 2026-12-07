@@ -10,7 +10,7 @@ export class T3CodeConnectionProvider extends Context.Service<
   {
     readonly get: Effect.Effect<T3CodeConnection, T3CodeConnectionError>;
   }
->()("@t3code-tools/client/T3CodeConnectionProvider") {}
+>()("@tarik02/t3code-client/T3CodeConnectionProvider") {}
 
 export function makeT3CodeConnectionProvider(
   get: Effect.Effect<T3CodeConnection, T3CodeConnectionError>,

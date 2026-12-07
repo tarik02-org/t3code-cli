@@ -14,7 +14,7 @@ export class T3AuthPairing extends Context.Service<
       input: AuthPairInput,
     ) => Effect.Effect<PairResult, AuthPairingUrlError | AuthTransportError>;
   }
->()("@t3code-tools/client/T3AuthPairing") {}
+>()("@tarik02/t3code-client/T3AuthPairing") {}
 
 export const makeT3AuthPairing = Effect.fn("makeT3AuthPairing")(function* () {
   const transport = yield* T3AuthTransport;

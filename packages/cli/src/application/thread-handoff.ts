@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { ThreadWorktreeError } from "@t3code-tools/client/domain";
-import { isRunTerminal, liveRun } from "@t3code-tools/client/domain";
-import { T3Orchestration } from "@t3code-tools/client/orchestration";
+import { ThreadWorktreeError } from "@tarik02/t3code-client/domain";
+import { isRunTerminal, liveRun } from "@tarik02/t3code-client/domain";
+import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
 import type { ApplicationError } from "./error.ts";
 import type { HandoffThreadInput, HandoffThreadResult, SendThreadInput } from "./service.ts";
 import {

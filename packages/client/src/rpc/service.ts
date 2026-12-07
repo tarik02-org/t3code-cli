@@ -12,4 +12,4 @@ export type T3RpcService = {
   readonly disconnect: Effect.Effect<void>;
 };
 
-export class T3Rpc extends Context.Service<T3Rpc, T3RpcService>()("@t3code-tools/client/T3Rpc") {}
+export class T3Rpc extends Context.Service<T3Rpc, T3RpcService>()("@tarik02/t3code-client/T3Rpc") {}

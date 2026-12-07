@@ -19,8 +19,8 @@ import type {
 import {
   ProjectActionLookupError,
   ProjectActionValidationError,
-} from "@t3code-tools/client/domain";
-import { T3Orchestration, type Orchestration } from "@t3code-tools/client/orchestration";
+} from "@tarik02/t3code-client/domain";
+import { T3Orchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeActionApplication, nextProjectScriptId } from "./actions.ts";
 import { T3TerminalApplication, type CreateTerminalInput } from "./service.ts";
 

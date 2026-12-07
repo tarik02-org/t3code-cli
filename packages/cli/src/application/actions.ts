@@ -15,9 +15,9 @@ import {
   ProjectActionValidationError,
   ProjectLookupError,
   ThreadLookupError,
-} from "@t3code-tools/client/domain";
-import { findProjectById, resolveProjectScope } from "@t3code-tools/client/domain";
-import { T3Orchestration } from "@t3code-tools/client/orchestration";
+} from "@tarik02/t3code-client/domain";
+import { findProjectById, resolveProjectScope } from "@tarik02/t3code-client/domain";
+import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeProjectScriptsUpdateMutation } from "./project-commands.ts";
 import {
   T3ActionApplication,

@@ -1,5 +1,5 @@
-import type { AuthSessionRole } from "@t3code-tools/client/auth";
-import type { AuthSessionState } from "@t3code-tools/client/auth";
+import type { AuthSessionRole } from "@tarik02/t3code-client/auth";
+import type { AuthSessionState } from "@tarik02/t3code-client/auth";
 
 export type AuthConfigInput = {
   readonly name: string;
@@ -89,4 +89,4 @@ export type {
   AuthSessionRole,
   PairingUrl,
   PairResult,
-} from "@t3code-tools/client/auth";
+} from "@tarik02/t3code-client/auth";

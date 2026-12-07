@@ -32,7 +32,7 @@ export class T3RpcSessionFactory extends Context.Service<
       connection: PreparedConnection,
     ) => Effect.Effect<T3RpcSession, ConnectionAttemptError, Scope.Scope>;
   }
->()("@t3code-tools/client/T3RpcSessionFactory") {}
+>()("@tarik02/t3code-client/T3RpcSessionFactory") {}
 
 type SessionRpcError =
   | Effect.Error<ReturnType<CliWsClient[typeof WS_METHODS.serverGetConfig]>>

@@ -3,8 +3,8 @@ import * as Layer from "effect/Layer";
 
 import { T3AuthLive } from "./layer.ts";
 import { T3LocalAuth } from "./local.ts";
-import { T3AuthPairing } from "@t3code-tools/client/auth";
-import { T3AuthTransport } from "@t3code-tools/client/auth";
+import { T3AuthPairing } from "@tarik02/t3code-client/auth";
+import { T3AuthTransport } from "@tarik02/t3code-client/auth";
 import { t3ConfigDepsLayer } from "../config/layer.test-utils.ts";
 import { ConfigPlatformLayer } from "../config/platform.test-utils.ts";
 

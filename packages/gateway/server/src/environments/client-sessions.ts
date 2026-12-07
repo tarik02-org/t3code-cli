@@ -16,12 +16,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Socket from "effect/socket/Socket";
-import { makeT3CodeClient } from "@t3code-tools/client/connection";
+import { makeT3CodeClient } from "@tarik02/t3code-client/connection";
 import {
   type AuthAccessStreamEvent,
   type AuthClientSession,
   WS_METHODS,
-} from "@t3code-tools/client/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import { EnvironmentClientSessionRepository } from "../db/environment-client-session-repository.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";

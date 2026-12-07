@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 
-import { filterProvidersForModelListing } from "@t3code-tools/client/domain";
-import { T3Orchestration } from "@t3code-tools/client/orchestration";
+import { filterProvidersForModelListing } from "@tarik02/t3code-client/domain";
+import { T3Orchestration } from "@tarik02/t3code-client/orchestration";
 import { T3ModelApplication, type T3ModelApplicationService } from "./service.ts";
 
 export const makeModelsApplication = Effect.fn("makeModelsApplication")(function* () {

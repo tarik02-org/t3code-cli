@@ -54,7 +54,7 @@ export type T3RpcOperationsService = {
 };
 
 export class T3RpcOperations extends Context.Service<T3RpcOperations, T3RpcOperationsService>()(
-  "@t3code-tools/client/T3RpcOperations",
+  "@tarik02/t3code-client/T3RpcOperations",
 ) {}
 
 export const makeT3RpcOperations = Effect.fn("makeT3RpcOperations")(function* () {

@@ -7,13 +7,13 @@ import {
 } from "../config/environment-name/name.ts";
 import type { EnvironmentSummary, ResolvedConfig } from "../config/types.ts";
 import type { ConfigError } from "../config/error.ts";
-import type { UrlError } from "@t3code-tools/client/url";
+import type { UrlError } from "@tarik02/t3code-client/url";
 import { T3Config } from "../config/config.ts";
 import { AuthConfigError } from "./error.ts";
 import { T3LocalAuth } from "./local.ts";
-import { T3AuthPairing } from "@t3code-tools/client/auth";
+import { T3AuthPairing } from "@tarik02/t3code-client/auth";
 import { T3Auth } from "./service.ts";
-import { T3AuthTransport } from "@t3code-tools/client/auth";
+import { T3AuthTransport } from "@tarik02/t3code-client/auth";
 import type { AuthConfigInput, AuthEnvironmentListItem, AuthResolvedConfig } from "./type.ts";
 
 const mapConfigError = (error: ConfigError | UrlError) =>

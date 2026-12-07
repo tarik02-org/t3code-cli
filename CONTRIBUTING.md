@@ -12,7 +12,7 @@ Requires Node.js 26 (`.node-version`) and pnpm 10.
 
 - `packages/cli`: the `t3code-cli` npm package, a command only: one bundled `dist/bin.js`.
   `vite.sea.config.ts` describes the single executable, which `pnpm build:sea` at the root builds.
-- `packages/client`: `@t3code-tools/client`, the library. In the workspace its `exports` point at
+- `packages/client`: `@tarik02/t3code-client`, the library. In the workspace its `exports` point at
   `src`, so the CLI and gateway use it from source; `publishConfig.exports` points a published
   package at `dist`. Its `pnpm build` patches upstream declarations (`scripts/upstream-declarations`),
   typechecks them and packs `dist`, upstream bundled in. Code that talks to a T3 Code server and has

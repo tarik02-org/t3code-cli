@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { validateEnvironmentName } from "../environment-name/name.ts";
 import { ConfigError } from "../error.ts";
 import type { EncryptedConfig, ResolvedConfig } from "../types.ts";
-import { normalizeHttpBaseUrl } from "@t3code-tools/client/url";
+import { normalizeHttpBaseUrl } from "@tarik02/t3code-client/url";
 
 export type ResolveSelectionInput = {
   readonly selectedEnvironment?: string | undefined;

@@ -1,5 +1,5 @@
 {
-  "name": "@t3code-tools/client",
+  "name": "@tarik02/t3code-client",
   "version": "0.0.0",
   "private": true,
   "description": "A client for T3 Code servers: connections, auth, RPC, orchestration and the server's HTTP API",

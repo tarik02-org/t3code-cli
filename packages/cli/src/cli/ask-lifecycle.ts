@@ -9,8 +9,8 @@ import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/threa
 
 import type { T3ApplicationService } from "../application/service.ts";
 import type { T3CliEnvShape } from "../config/env/env.ts";
-import { ThreadSessionError } from "@t3code-tools/client/domain";
-import { isRunTerminal, runForUserMessage, threadLastError } from "@t3code-tools/client/domain";
+import { ThreadSessionError } from "@tarik02/t3code-client/domain";
+import { isRunTerminal, runForUserMessage, threadLastError } from "@tarik02/t3code-client/domain";
 import { AskThreadArchivedError, AskThreadPendingRequestError } from "./error.ts";
 import { isInteractiveHumanTerminal } from "./format/output.ts";
 import { T3Output } from "./output/service.ts";

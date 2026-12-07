@@ -1,6 +1,6 @@
-import { stripTrailingSlash } from "@t3code-tools/client/url";
+import { stripTrailingSlash } from "@tarik02/t3code-client/url";
 
-export { joinBaseUrl, stripTrailingSlash } from "@t3code-tools/client/url";
+export { joinBaseUrl, stripTrailingSlash } from "@tarik02/t3code-client/url";
 
 export const deriveWsBaseUrl = (httpBaseUrl: string) => {
   const parsed = new URL(httpBaseUrl);

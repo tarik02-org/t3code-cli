@@ -36,7 +36,7 @@ export class T3PreparedConnectionProvider extends Context.Service<
       ConnectionAttemptError | T3CodeConnectionError
     >;
   }
->()("@t3code-tools/client/T3PreparedConnectionProvider") {}
+>()("@tarik02/t3code-client/T3PreparedConnectionProvider") {}
 
 const makePreparedConnection = Effect.fn("makePreparedConnection")(function* (
   connection: T3CodeConnection,

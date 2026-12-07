@@ -70,5 +70,5 @@ export type Orchestration = {
 };
 
 export class T3Orchestration extends Context.Service<T3Orchestration, Orchestration>()(
-  "@t3code-tools/client/T3Orchestration",
+  "@tarik02/t3code-client/T3Orchestration",
 ) {}

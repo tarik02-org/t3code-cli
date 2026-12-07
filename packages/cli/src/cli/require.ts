@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { T3Config } from "../config/config.ts";
 import { loadT3CliEnv } from "../config/env/env.ts";
 import { CliRuntime } from "../cli/runtime/service.ts";
-import { ProjectLookupError } from "@t3code-tools/client/domain";
+import { ProjectLookupError } from "@tarik02/t3code-client/domain";
 import { resolveCommandProjectRef } from "./scope/index.ts";
 
 export const requireCommandProjectRef = Effect.fn("requireCommandProjectRef")(function* (input: {

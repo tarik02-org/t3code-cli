@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @t3code-tools/client --filter t3code-cli run build",
+    "build": "pnpm --filter @tarik02/t3code-client --filter t3code-cli run build",
     "build:sea": "node packages/ci/src/main.ts sea build",
     "changeset": "changeset",
     "format": "vp fmt",
@@ -13,8 +13,8 @@
     "release:publish": "changeset publish",
     "release:version": "changeset version && pnpm format",
     "sync-upstream": "node scripts/sync-upstream.ts",
-    "test": "pnpm --filter t3code-cli --filter @t3code-tools/client --filter @t3code-tools/ci run test",
-    "typecheck": "tsc --noEmit && pnpm --filter t3code-cli --filter @t3code-tools/client --filter @t3code-tools/ci run typecheck"
+    "test": "pnpm --filter t3code-cli --filter @tarik02/t3code-client --filter @t3code-tools/ci run test",
+    "typecheck": "tsc --noEmit && pnpm --filter t3code-cli --filter @tarik02/t3code-client --filter @t3code-tools/ci run typecheck"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
