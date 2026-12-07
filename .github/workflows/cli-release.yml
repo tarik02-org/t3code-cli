@@ -1,0 +1,50 @@
+name: t3cli release binaries
+
+# Attaches t3cli single executables to each t3code-cli@<version> release that changesets publishes,
+# so `mise use 'github:<repo>[version_prefix=t3code-cli@]'` installs it. Run by hand with a tag to
+# rebuild one release's binaries; tags made before this workflow existed cannot be built.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, like t3code-cli@0.20.0.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: true
+
+jobs:
+  binaries:
+    if: startsWith(github.event.release.tag_name || inputs.tag, 't3code-cli@')
+    uses: ./.github/workflows/cli-binaries.yml
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+
+  upload:
+    name: Attach to the release
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: t3cli-archives
+          path: out
+
+      - run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/*

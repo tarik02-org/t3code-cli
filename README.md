@@ -12,6 +12,16 @@ npm install --global t3code-cli
 
 This installs the `t3cli` command globally.
 
+### Single executable
+
+Each release also ships `t3cli` as one executable with Node built in, for Linux (x64, arm64), macOS (arm64) and Windows (x64). Install it with [mise](https://mise.jdx.dev):
+
+```sh
+mise use --global 'github:tarik02-org/t3code-tools[version_prefix=t3code-cli@]'
+```
+
+Or download the archive for your platform from the [releases](https://github.com/tarik02-org/t3code-tools/releases); `SHA256SUMS` lists their hashes. The macOS build is ad-hoc signed only, so a downloaded copy may need `xattr -d com.apple.quarantine t3cli`.
+
 ## Quick Start
 
 ```sh

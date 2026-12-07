@@ -51,7 +51,7 @@ export const callbackThreadCommand = Command.make(
       const isBackground = Option.getOrElse(background, () => false);
       if (isBackground) {
         const args = [
-          cliPath.path,
+          ...cliPath.args,
           "thread",
           "callback",
           "--from",
@@ -63,7 +63,7 @@ export const callbackThreadCommand = Command.make(
           ...(asUser ? ["--as-user"] : []),
         ];
 
-        const proc = ChildProcess.make(process.execPath, args, {
+        const proc = ChildProcess.make(cliPath.executable, args, {
           detached: true,
           stdin: "ignore",
           stdout: "ignore",

@@ -1,6 +1,3 @@
-- name: build-image
-  color: "1d76db"
-  description: Build a container artifact for this pull request.
 - name: dependencies
   color: "0366d6"
   description: Dependency update.

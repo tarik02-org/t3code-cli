@@ -33,7 +33,7 @@ function shouldBundlePackDependency(id: string): boolean {
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "packages/ci/test/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "upstream-t3code/**"],
   },
   pack: {

@@ -125,7 +125,7 @@ export const handoffThreadCommand = Command.make(
           Option.getOrUndefined(logFile) ??
           path.join(tmpdir(), `t3cli-handoff-${threadId}-${now}.log`);
         const args = [
-          cliPath.path,
+          ...cliPath.args,
           "thread",
           "handoff",
           "--thread",
@@ -142,7 +142,7 @@ export const handoffThreadCommand = Command.make(
         // Detached into its own session: stopping the run kills the calling command's process
         // group, and the switch and continuation must outlive it.
         const handle = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, args, {
+          ChildProcess.make(cliPath.executable, args, {
             detached: true,
             stdin: "ignore",
             stdout: "ignore",
