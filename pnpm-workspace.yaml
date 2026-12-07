@@ -1,5 +1,6 @@
 packages:
   - .
+  - packages/ci
   - packages/gateway
   - packages/gateway/*
   - upstream-t3code/packages/client-runtime

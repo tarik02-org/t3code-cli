@@ -1,0 +1,22 @@
+{
+  "name": "@t3code-tools/ci",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The tools this repository's GitHub workflows run: t3cli single executables, PR pre-releases and PR image cleanup",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "ci": "node src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "^7.0.2"
+  }
+}

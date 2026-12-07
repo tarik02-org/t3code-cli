@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v6.4.0
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: pnpm
           # changesets/action v2 no longer writes an .npmrc from NPM_TOKEN.
           registry-url: https://registry.npmjs.org
@@ -73,5 +73,6 @@ jobs:
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${tag}"
           fi
           if ! gh release view "${tag}" >/dev/null 2>&1; then
-            gh release create "${tag}" --verify-tag --title "gateway ${version}" --generate-notes
+            # Not marked latest: that stays the newest t3cli release, which carries its binaries.
+            gh release create "${tag}" --verify-tag --latest=false --title "gateway ${version}" --generate-notes
           fi

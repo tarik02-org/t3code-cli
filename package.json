@@ -114,7 +114,8 @@
     "release:check": "pnpm check && pnpm typecheck && pnpm pack --dry-run",
     "release:publish": "changeset publish",
     "sync-upstream": "node scripts/sync-upstream.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/ci",
+    "build:sea": "node packages/ci/src/main.ts sea build"
   },
   "dependencies": {
     "@effect/platform-node": "^4.1.6",
@@ -140,7 +141,7 @@
     "yaml": "catalog:"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.0.0"
   },
   "packageManager": "pnpm@10.34.7"
 }

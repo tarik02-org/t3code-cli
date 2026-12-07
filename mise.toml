@@ -1,5 +1,8 @@
+[settings]
+# Node's version is .node-version, which the workflows' setup-node reads too.
+idiomatic_version_file_enable_tools = ["node"]
+
 [tools]
-node = "lts"
 pnpm = "10.34.7"
 
 [env]

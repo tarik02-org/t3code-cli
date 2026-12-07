@@ -1,0 +1,23 @@
+name: Set up packages/ci
+description: Install what `node packages/ci/src/main.ts` needs, after a checkout of this repository.
+
+runs:
+  using: composite
+  steps:
+    # The workspace lists the upstream packages; a frozen install wants them present.
+    - name: checkout upstream submodule
+      shell: bash
+      run: git submodule update --init --depth=1 upstream-t3code
+
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        run_install: false
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+
+    - name: install packages/ci
+      shell: bash
+      run: pnpm install --frozen-lockfile --filter @t3code-tools/ci
