@@ -13,13 +13,13 @@ printf '\n' >"${app_dir}/.gitkeep"
 
 cp "${root_dir}/package.json" "${app_dir}/package.json"
 
-cp "${root_dir}/packages/server/package.json" "${app_dir}/packages/server/package.json"
-cp "${root_dir}/packages/web/package.json" "${app_dir}/packages/web/package.json"
+cp "${root_dir}/server/package.json" "${app_dir}/packages/server/package.json"
+cp "${root_dir}/web/package.json" "${app_dir}/packages/web/package.json"
 
-cp -R "${root_dir}/packages/server/dist" "${app_dir}/packages/server/dist"
-cp -R "${root_dir}/packages/server/drizzle" "${app_dir}/packages/server/drizzle"
+cp -R "${root_dir}/server/dist" "${app_dir}/packages/server/dist"
+cp -R "${root_dir}/server/drizzle" "${app_dir}/packages/server/drizzle"
 mkdir -p "${app_dir}/packages/web/dist"
-cp -R "${root_dir}/packages/web/dist/client" "${app_dir}/packages/web/dist/client"
+cp -R "${root_dir}/web/dist/client" "${app_dir}/packages/web/dist/client"
 
 if [ -n "${t3code_web_dist}" ]; then
   test -f "${t3code_web_dist}/stable/index.html"

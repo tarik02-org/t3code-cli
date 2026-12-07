@@ -12,7 +12,7 @@ import { regenerateScreenshots, regenerateScreenshotsWithAperture } from "./comm
 
 const outputFlag = Flag.Directory("output").pipe(
   Flag.optional,
-  Flag.withDescription("Output directory. Defaults to .github/screenshots."),
+  Flag.withDescription("Output directory. Defaults to docs/screenshots."),
 );
 
 const localCommand = Command.make(

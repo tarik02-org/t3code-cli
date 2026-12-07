@@ -23,12 +23,12 @@ export const regenerateScreenshots = Effect.fn("screenshots.regenerate")(functio
   output,
 }: RegenerateScreenshotsInput) {
   const path = yield* Path.Path;
-  const repositoryRoot = path.resolve(import.meta.dirname, "../../..");
+  const gatewayRoot = path.resolve(import.meta.dirname, "../..");
 
   return yield* captureScreenshots({
     browser,
-    distDirectory: path.join(repositoryRoot, "packages/web/dist/client"),
-    output: Option.getOrElse(output, () => path.join(repositoryRoot, ".github/screenshots")),
+    distDirectory: path.join(gatewayRoot, "web/dist/client"),
+    output: Option.getOrElse(output, () => path.join(gatewayRoot, "docs/screenshots")),
   });
 });
 
@@ -38,13 +38,13 @@ export const regenerateScreenshotsWithAperture: (
   "screenshots.regenerateWithAperture",
 )(function* ({ baseUrl, token, tenantId, output }: RegenerateScreenshotsWithApertureInput) {
   const path = yield* Path.Path;
-  const repositoryRoot = path.resolve(import.meta.dirname, "../../..");
+  const gatewayRoot = path.resolve(import.meta.dirname, "../..");
 
   return yield* captureScreenshotsWithAperture({
     baseUrl,
     token,
     tenantId,
-    distDirectory: path.join(repositoryRoot, "packages/web/dist/client"),
-    output: Option.getOrElse(output, () => path.join(repositoryRoot, ".github/screenshots")),
+    distDirectory: path.join(gatewayRoot, "web/dist/client"),
+    output: Option.getOrElse(output, () => path.join(gatewayRoot, "docs/screenshots")),
   });
 });

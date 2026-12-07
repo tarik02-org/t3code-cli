@@ -4,10 +4,10 @@
 node_modules
 *.tsbuildinfo
 
-packages/*/node_modules
-packages/*/dist
-packages/*/.vite-plus
-packages/*/*.tsbuildinfo
+*/node_modules
+*/dist
+*/.vite-plus
+*/*.tsbuildinfo
 
 Containerfile*
 docker-bake.hcl

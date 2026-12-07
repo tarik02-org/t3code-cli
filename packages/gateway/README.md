@@ -11,21 +11,21 @@ manages configuration, credentials, and access.
 
 ### Environment management
 
-![Gateway admin showing example environments](.github/screenshots/admin-environments.png)
+![Gateway admin showing example environments](docs/screenshots/admin-environments.png)
 
-![Add environment dialog](.github/screenshots/add-environment.png)
+![Add environment dialog](docs/screenshots/add-environment.png)
 
-![Edit environment dialog](.github/screenshots/edit-environment.png)
+![Edit environment dialog](docs/screenshots/edit-environment.png)
 
 ### T3 Code Web
 
-![Add an environment to T3 Code Web](.github/screenshots/web-enrollment.png)
+![Add an environment to T3 Code Web](docs/screenshots/web-enrollment.png)
 
 ### Pairing and access
 
-![Pairing link permissions](.github/screenshots/pairing-link.png)
+![Pairing link permissions](docs/screenshots/pairing-link.png)
 
-![Authorized clients](.github/screenshots/authorized-clients.png)
+![Authorized clients](docs/screenshots/authorized-clients.png)
 
 See [the screenshot package](packages/screenshots/README.md) to regenerate them.
 

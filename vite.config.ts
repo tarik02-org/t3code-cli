@@ -81,7 +81,7 @@ export default defineConfig({
     sourcemap: false,
   },
   fmt: {
-    ignorePatterns: ["node_modules/**", "dist/**", "upstream-t3code/**"],
+    ignorePatterns: ["node_modules/**", "dist/**", "upstream-t3code/**", "packages/gateway/**"],
     semi: true,
     singleQuote: false,
     sortPackageJson: true,
@@ -93,7 +93,7 @@ export default defineConfig({
       perf: "error",
       suspicious: "error",
     },
-    ignorePatterns: ["node_modules/**", "dist/**", "upstream-t3code/**"],
+    ignorePatterns: ["node_modules/**", "dist/**", "upstream-t3code/**", "packages/gateway/**"],
     options: {
       denyWarnings: true,
       reportUnusedDisableDirectives: "error",

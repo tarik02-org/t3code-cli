@@ -1,6 +1,6 @@
 # README screenshots
 
-This package regenerates the six screenshots in `.github/screenshots` with deterministic fake data.
+This package regenerates the six screenshots in `docs/screenshots` with deterministic fake data.
 It expects `packages/web/dist/client` to exist and never builds the web app itself.
 
 ## Local browser
@@ -40,7 +40,7 @@ Set `APERTURE_TENANT_ID` when using a system-admin token. Credentials can also b
 
 ## Output
 
-All modes replace the PNG files in `.github/screenshots`. Pass `--output <directory>` to write
+All modes replace the PNG files in `docs/screenshots`. Pass `--output <directory>` to write
 elsewhere.
 
 The capture tool:
