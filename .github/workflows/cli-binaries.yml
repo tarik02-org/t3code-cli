@@ -58,9 +58,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t3cli-raw-${{ matrix.asset }}
-          path: |
-            dist-sea/t3cli
-            dist-sea/t3cli.exe
+          # Holds <asset>/t3cli, so the downloads merge into one directory per asset.
+          path: dist-sea/bin
           if-no-files-found: error
           retention-days: 1
 
@@ -73,27 +72,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: ./.github/actions/setup-ci
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: t3cli-raw-*
           path: raw
+          merge-multiple: true
 
-      # Artifacts drop the executable bit; the tarballs carry it again.
-      - name: pack
-        run: |
-          set -euo pipefail
-          mkdir out
-          for dir in raw/t3cli-raw-*; do
-            asset="${dir#raw/t3cli-raw-}"
-            if [[ "$asset" == windows-* ]]; then
-              (cd "$dir" && zip -9 -q "$GITHUB_WORKSPACE/out/t3cli-$asset.zip" t3cli.exe)
-            else
-              chmod +x "$dir/t3cli"
-              tar -czf "out/t3cli-$asset.tar.gz" -C "$dir" t3cli
-            fi
-          done
-          (cd out && sha256sum -- * > SHA256SUMS)
-          cat out/SHA256SUMS
+      - run: node packages/ci/src/main.ts sea pack --from raw --to out
 
       # mise checks these attestations when it installs from a public repo.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

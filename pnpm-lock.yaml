@@ -176,12 +176,6 @@ importers:
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
-      postject:
-        specifier: 1.0.0-alpha.6
-        version: 1.0.0-alpha.6
-      rolldown:
-        specifier: 1.2.19
-        version: 1.2.19
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -191,6 +185,31 @@ importers:
       yaml:
         specifier: ^2.9.0
         version: 2.9.1
+
+  packages/ci:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 4.1.6
+        version: 4.1.6(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(redis@6.3.0)
+      effect:
+        specifier: 4.1.6
+        version: 4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1)
+      postject:
+        specifier: 1.0.0-alpha.6
+        version: 1.0.0-alpha.6
+      rolldown:
+        specifier: 1.2.19
+        version: 1.2.19
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.6(patch_hash=f87ba071dd4f5cfa3b1ba14d5d59363e64372cd49af4d8282c322939e6bf3af2)(@types/node@24.12.4)(@vitest/ui@5.1.1(vitest@5.1.1))(effect@4.1.6(patch_hash=c13237f64561426c002130285a9832acc5bb6ab42fd81e020b306429757ddda1))(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+      '@types/node':
+        specifier: 24.12.4
+        version: 24.12.4
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
 
   packages/gateway:
     devDependencies:
