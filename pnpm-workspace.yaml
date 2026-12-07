@@ -13,16 +13,16 @@ packages:
   - upstream-t3code/packages/source-control-*
 
 catalog:
-  "@effect/graphql-generator": 4.1.6
-  "@effect/openapi-generator": 4.1.6
-  "@effect/platform-node": 4.1.6
-  "@effect/platform-node-shared": 4.1.6
-  "@effect/vitest": 4.1.6
+  "@effect/graphql-generator": 4.2.0
+  "@effect/openapi-generator": 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/platform-node-shared": 4.2.0
+  "@effect/vitest": 4.2.0
   "@noble/curves": 1.9.1
   "@noble/hashes": 1.8.0
   "@pierre/diffs": 1.7.0-beta.4
   "@types/node": 24.12.4
-  effect: 4.1.6
+  effect: 4.2.0
   jose: 6.2.2
   mdast-util-directive: 3.1.0
   micromark-extension-directive: 4.0.0
@@ -35,23 +35,49 @@ catalog:
   remark-parse: 11.0.0
   remark-rehype: 11.1.2
   unified: 11.0.5
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
   yaml: ^2.9.0
   micromark-util-decode-string: 2.0.1
   remark-cjk-friendly: 2.3.4
   remark-cjk-friendly-gfm-strikethrough: 2.3.3
   # The gateway's own; sync-upstream leaves them alone.
-  "@effect/sql-sqlite-node": 4.1.6
-  "@effect/tsgo": 0.73.7
-  "@tanstack/react-query": 5.108.4
-  "@tanstack/react-router": 1.170.46
-  "@tanstack/react-start": 1.169.7
-  "@tanstack/router-plugin": 1.169.0
+  "@effect/sql-sqlite-node": 4.2.0
+  "@effect/tsgo": 0.74.2
+  "@tanstack/react-query": 5.108.6
+  "@tanstack/react-router": 1.171.0
+  "@tanstack/react-start": 1.170.1
+  "@tanstack/router-plugin": 1.170.1
   "@types/react": ~19.3.3
   "@types/react-dom": ~19.3.0
-  "@vitejs/plugin-react": 6.3.0
+  "@vitejs/plugin-react": 6.3.1
   typescript: ~7.0.2
+  jsonc-parser: 3.3.1
+  # Pinned by this repo's own packages; sync-upstream leaves them alone.
+  "@ast-grep/cli": ^0.51.3
+  "@base-ui/react": ^1.9.0
+  "@changesets/cli": ^3.1.0
+  "@modelcontextprotocol/sdk": ^1.32.2
+  "@napi-rs/keyring": ^2.1.2
+  "@tailwindcss/vite": ^4.3.5
+  "@total-typescript/shoehorn": ^0.1.2
+  class-variance-authority: ^0.7.1
+  drizzle-kit: 1.0.0-rc.6
+  drizzle-orm: 1.0.0-rc.6
+  fflate: ^0.8.3
+  lucide-react: ^1.81.0
+  marked: ^18.4.0
+  marked-terminal: ^8.0.1
+  qrcode.react: ^4.2.0
+  radix-ui: ^1.8.1
+  react: 19.3.1
+  react-dom: 19.3.1
+  string-width: ^9.0.0
+  tailwind-merge: ^3.7.1
+  tailwindcss: ^4.3.5
+  undici: ^8.14.1
+  wrap-ansi: ^10.0.2
+  zustand: ^5.1.0
 
 onlyBuiltDependencies:
   - "@ast-grep/cli"
@@ -79,10 +105,10 @@ packageExtensions:
       vite: "catalog:"
 
 patchedDependencies:
-  "@effect/vitest@4.1.6": upstream-t3code/patches/@effect__vitest@4.1.6.patch
+  "@effect/vitest@4.2.0": upstream-t3code/patches/@effect__vitest@4.2.0.patch
   "@pierre/diffs@1.7.0-beta.4": upstream-t3code/patches/@pierre__diffs@1.7.0-beta.4.patch
-  "@effect/platform-node-shared@4.1.6": upstream-t3code/patches/@effect__platform-node-shared@4.1.6.patch
-  effect@4.1.6: upstream-t3code/patches/effect@4.1.6.patch
+  "@effect/platform-node-shared@4.2.0": upstream-t3code/patches/@effect__platform-node-shared@4.2.0.patch
+  effect@4.2.0: upstream-t3code/patches/effect@4.2.0.patch
 
 # vite resolves to vite-plus-core, whose version is outside the vite ranges vitest declares.
 peerDependencyRules:

@@ -3,13 +3,13 @@ language: TypeScript
 files:
   - upstream-t3code/packages/client-runtime/src/rpc/protocol.ts
 rule:
-  pattern: export const makeWsRpcProtocolClient = RpcClient.make(WsRpcGroup)
+  pattern: export const makeWsRpcProtocolClient = RpcClient.make(WsRpcClientGroup)
 fix: |-
   export const makeWsRpcProtocolClient: Effect.Effect<
     RpcClient.RpcClient<
-      import("effect/rpc").RpcGroup.Rpcs<typeof WsRpcGroup>,
+      import("effect/rpc").RpcGroup.Rpcs<typeof WsRpcClientGroup>,
       import("effect/rpc").RpcClientError.RpcClientError
     >,
     never,
     RpcClient.Protocol | import("effect/Scope").Scope
-  > = RpcClient.make(WsRpcGroup)
+  > = RpcClient.make(WsRpcClientGroup)

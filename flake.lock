@@ -25,17 +25,17 @@
     "upstream-t3code": {
       "flake": false,
       "locked": {
-        "lastModified": 1795981384,
-        "narHash": "sha256-9OGda3A8mBHvDj7fLz8x8mCsARPiioTl2Q1poDe3avA=",
+        "lastModified": 1796648597,
+        "narHash": "sha256-bRYiq5dYhqWuNvwgF0RIZBPz8mGfnIFsI2Wn7PvCA/A=",
         "owner": "pingdotgg",
         "repo": "t3code",
-        "rev": "df2cbe39616c51c8b41c776edbec3bd59c3e3dea",
+        "rev": "161d82cbfc252c30b06aafdc8867378352d67f2a",
         "type": "github"
       },
       "original": {
         "owner": "pingdotgg",
         "repo": "t3code",
-        "rev": "df2cbe39616c51c8b41c776edbec3bd59c3e3dea",
+        "rev": "161d82cbfc252c30b06aafdc8867378352d67f2a",
         "type": "github"
       }
     }

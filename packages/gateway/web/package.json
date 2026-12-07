@@ -10,28 +10,28 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "catalog:",
     "@t3code-gateway/contracts": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-start": "catalog:",
-    "class-variance-authority": "^0.7.1",
+    "class-variance-authority": "catalog:",
     "effect": "catalog:",
-    "lucide-react": "^1.81.0",
-    "qrcode.react": "^4.2.0",
-    "radix-ui": "^1.8.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "tailwind-merge": "^3.7.1",
-    "zustand": "^5.1.0"
+    "lucide-react": "catalog:",
+    "qrcode.react": "catalog:",
+    "radix-ui": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwind-merge": "catalog:",
+    "zustand": "catalog:"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
+    "@tailwindcss/vite": "catalog:",
     "@tanstack/router-plugin": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "tailwindcss": "^4.3.5",
+    "tailwindcss": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

@@ -8,6 +8,13 @@ pnpm install
 
 Requires Node.js 24 and pnpm 10.
 
+## dependencies
+
+Versions live in the `catalog` of `pnpm-workspace.yaml`; manifests say `"catalog:"`, and publishing
+writes the real versions. The exceptions are `effect` and `@effect/platform-node` in the CLI, kept
+as `^` ranges so hosts that use t3cli as a library share one Effect. `pnpm sync-upstream` keeps
+them and the upstream-synced catalog entries in step with T3 Code.
+
 ## checks
 
 Run the checks before opening a pull request:
