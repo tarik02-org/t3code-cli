@@ -1,7 +1,8 @@
-// t3cli as a single executable, with Node's SEA feature: one CommonJS bundle of the CLI and every
-// dependency, injected into a copy of the Node binary that runs this. The keyring addon rides
-// along as an SEA asset (see the CLI's src/sea/keyring.ts). An SEA blob runs only on the Node
-// build that made it, so each platform builds its own executable.
+// t3cli as a single executable, with Node's SEA feature: vite-plus (tsdown's `exe`) bundles the
+// CLI and every dependency into one CommonJS file and builds it into a copy of the Node binary
+// that runs this, with `node --build-sea`. The keyring addon rides along as an SEA asset (see the
+// CLI's src/sea/keyring.ts), which is why each platform builds its own executable on its own
+// runner rather than all of them from one.
 
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -10,8 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { inject } from "postject";
-import { build } from "rolldown";
+import { build as pack } from "vite-plus/pack";
 
 import * as Process from "./Process.ts";
 
@@ -64,7 +64,7 @@ const CliPackage = Schema.fromJsonString(Schema.Struct({ version: Schema.String 
 export interface BuildOptions {
   /** The CLI package: its `package.json`, `src/bin.ts` and `src/sea/keyring.ts`. */
   readonly cli: string;
-  /** Where the bundle and blob go; the executable goes to `<out>/bin/<asset>/`. */
+  /** Where the bundle goes; the executable goes to `<out>/bin/<asset>/`. */
   readonly out: string;
 }
 
@@ -109,72 +109,43 @@ export const buildExecutable = Effect.fn("Sea.buildExecutable")(function* (optio
 
   yield* fs.remove(options.out, { recursive: true, force: true }).pipe(Effect.ignore);
   const binDir = path.join(options.out, "bin", asset);
-  yield* fs
-    .makeDirectory(binDir, { recursive: true })
-    .pipe(Effect.mapError(seaError(`cannot create ${binDir}`)));
-
-  const bundle = path.join(options.out, "t3cli.cjs");
   yield* Effect.tryPromise({
     try: () =>
-      build({
+      pack({
+        // Only these options: the CLI's own vite.config.ts describes its npm build.
+        config: false,
         cwd: options.cli,
-        input: path.join(options.cli, "src/bin.ts"),
+        entry: { t3cli: path.join(options.cli, "src/bin.ts") },
+        outDir: path.join(options.out, "bundle"),
+        format: "cjs",
         platform: "node",
+        hash: false,
+        dts: false,
         logLevel: "warn",
-        resolve: {
-          alias: { "@napi-rs/keyring": path.join(options.cli, "src/sea/keyring.ts") },
-        },
-        transform: {
-          define: { T3CLI_VERSION: JSON.stringify(version) },
-        },
+        // Everything goes in, the keyring addon as the stand-in that reads it from the SEA.
+        deps: { alwaysBundle: () => true, onlyBundle: false },
+        alias: { "@napi-rs/keyring": path.join(options.cli, "src/sea/keyring.ts") },
+        define: { T3CLI_VERSION: JSON.stringify(version) },
         // Some dependencies read import.meta, which a CommonJS bundle has none of; they cope with it empty.
         checks: { emptyImportMeta: false },
-        output: { file: bundle, format: "cjs", codeSplitting: false },
+        outputOptions: { codeSplitting: false },
+        exe: {
+          fileName: "t3cli",
+          outDir: binDir,
+          seaConfig: {
+            // Dependencies load node:sqlite, which still warns; the npm build shows no such noise.
+            execArgv: ["--disable-warning=ExperimentalWarning"],
+            // Code caches and snapshots load only on the machine that made them; keep it portable.
+            useCodeCache: false,
+            useSnapshot: false,
+            assets: { "keyring.node": keyringAddon },
+          },
+        },
       }),
-    catch: seaError("bundling the CLI failed"),
+    catch: seaError("building the executable failed"),
   });
-
-  const blob = path.join(options.out, "sea-prep.blob");
-  const config = path.join(options.out, "sea-config.json");
-  yield* fs
-    .writeFileString(
-      config,
-      JSON.stringify({
-        main: bundle,
-        output: blob,
-        disableExperimentalSEAWarning: true,
-        // Dependencies load node:sqlite, which still warns on Node 24; the npm build shows no such noise.
-        execArgv: ["--disable-warning=ExperimentalWarning"],
-        // Code caches and snapshots load only on the machine that made them; keep the blob portable.
-        useCodeCache: false,
-        useSnapshot: false,
-        assets: { "keyring.node": keyringAddon },
-      }),
-    )
-    .pipe(Effect.mapError(seaError(`cannot write ${config}`)));
-  yield* Process.run(process.execPath, ["--experimental-sea-config", config]);
 
   const executable = path.join(binDir, executableName(asset));
-  yield* fs
-    .copyFile(process.execPath, executable)
-    .pipe(Effect.mapError(seaError(`cannot copy Node to ${executable}`)));
-  const macos = process.platform === "darwin";
-  if (macos) {
-    yield* Process.run("codesign", ["--remove-signature", executable]);
-  }
-  const blobBytes = yield* fs.readFile(blob).pipe(Effect.mapError(seaError(`cannot read ${blob}`)));
-  yield* Effect.tryPromise({
-    try: () =>
-      inject(executable, "NODE_SEA_BLOB", blobBytes, {
-        sentinelFuse: "NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2",
-        ...(macos ? { machoSegmentName: "NODE_SEA" } : {}),
-      }),
-    catch: seaError(`injecting the blob into ${executable} failed`),
-  });
-  if (macos) {
-    yield* Process.run("codesign", ["--sign", "-", executable]);
-  }
-
   const reported = (yield* Process.run(executable, ["--version"], { capture: true })).trim();
   if (!reported.includes(version)) {
     return yield* new SeaError({
@@ -188,9 +159,15 @@ export const buildExecutable = Effect.fn("Sea.buildExecutable")(function* (optio
  * Packs the executables under `from` (one directory per asset, as `buildExecutable` lays them
  * out) into one archive each in `to`, with a `SHA256SUMS` of the archives.
  */
-export const packArchives = Effect.fn("Sea.packArchives")(function* (from: string, to: string) {
+export const packArchives = Effect.fn("Sea.packArchives")(function* (
+  fromDir: string,
+  toDir: string,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  // zip runs in each asset's directory, so the archive paths must not be relative.
+  const from = path.resolve(fromDir);
+  const to = path.resolve(toDir);
   yield* fs
     .makeDirectory(to, { recursive: true })
     .pipe(Effect.mapError(seaError(`cannot create ${to}`)));

@@ -22,6 +22,6 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "^24.13.1"
+    "node": "^26.13.1"
   }
 }

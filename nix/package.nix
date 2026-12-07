@@ -7,7 +7,7 @@
   lib,
   libsecret,
   makeWrapper,
-  nodejs_24,
+  nodejs_26,
   pnpm_10,
   pnpmConfigHook,
   runCommand,
@@ -18,7 +18,7 @@
 }:
 
 let
-  nodejs = nodejs_24;
+  nodejs = nodejs_26;
   pnpm = pnpm_10;
   version = (builtins.fromJSON (builtins.readFile "${src}/package.json")).version;
   sourceWithUpstream = runCommand "t3code-cli-${version}-source" { } ''

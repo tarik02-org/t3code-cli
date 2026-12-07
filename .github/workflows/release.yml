@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-node@v6.4.0
         with:
-          node-version-file: package.json
+          node-version-file: .node-version
           cache: pnpm
           # changesets/action v2 no longer writes an .npmrc from NPM_TOKEN.
           registry-url: https://registry.npmjs.org

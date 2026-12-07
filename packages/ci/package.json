@@ -12,8 +12,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "effect": "catalog:",
-    "postject": "1.0.0-alpha.6",
-    "rolldown": "1.2.19"
+    "vite-plus": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
