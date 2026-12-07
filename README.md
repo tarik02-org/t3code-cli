@@ -38,7 +38,7 @@ This repo includes an agent skill for operating `t3cli`: [`skills/t3code-cli/SKI
 Install it with:
 
 ```sh
-npx skills add tarik02-org/t3code-cli
+npx skills add tarik02-org/t3code-tools
 ```
 
 ## Nix
@@ -46,7 +46,7 @@ npx skills add tarik02-org/t3code-cli
 On NixOS or another system with Nix installed:
 
 ```sh
-nix profile install github:tarik02-org/t3code-cli
+nix profile install github:tarik02-org/t3code-tools
 ```
 
 Packages are built for `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.

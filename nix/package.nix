@@ -92,7 +92,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   meta = {
     description = "Non-interactive CLI for T3 Code";
-    homepage = "https://github.com/tarik02-org/t3code-cli";
+    homepage = "https://github.com/tarik02-org/t3code-tools";
     license = lib.licenses.mit;
     mainProgram = "t3cli";
     platforms = [
