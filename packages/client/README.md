@@ -1,6 +1,6 @@
 # @tarik02/t3code-client
 
-An [Effect](https://effect.website) client for [T3 Code](https://t3code.dev) servers: connections, auth, RPC, orchestration and the server's HTTP API. [`t3cli`](https://github.com/tarik02-org/t3code-tools/tree/master/packages/cli) and T3 Code Gateway are built on it.
+An [Effect](https://effect.website) client for [T3 Code](https://t3code.dev) servers: connections, auth, RPC and orchestration, over T3 Code's own client runtime and contracts. [`t3cli`](https://github.com/tarik02-org/t3code-tools/tree/master/packages/cli) and T3 Code Gateway are built on it.
 
 It bundles the parts of T3 Code it uses, so the only dependencies are `effect` and `@effect/platform-node`, as ranges a host shares.
 
