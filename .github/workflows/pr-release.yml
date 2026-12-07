@@ -1,0 +1,178 @@
+name: PR release
+
+# Each same-repo PR keeps a pre-release named pr-<number> with t3cli single executables built from
+# its head; the gateway image for the PR is pushed as gateway:pr-<number> by gateway-pr-image.yml.
+# Closing the PR deletes the release, its tag and that image.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A close cancels builds still running for the PR, then cleans up.
+  group: pr-release-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  RELEASE_TAG: pr-${{ github.event.pull_request.number }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  binaries:
+    name: t3cli (${{ matrix.target }})
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin-arm64
+            runner: macos-15
+          - target: win32-x64
+            runner: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+
+      - name: checkout upstream submodule
+        run: git submodule update --init --depth=1 upstream-t3code
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      # The executable is a copy of this Node binary, so its version is the one users run.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build:sea
+
+      - name: name the executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          if [[ "${{ matrix.target }}" == win32-* ]]; then
+            cp dist-sea/t3cli.exe "out/t3cli-${{ matrix.target }}.exe"
+          else
+            cp dist-sea/t3cli "out/t3cli-${{ matrix.target }}"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t3cli-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Update pre-release
+    needs: binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE_REF: ghcr.io/${{ github.repository }}/gateway:pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: t3cli-*
+          path: out
+          merge-multiple: true
+
+      - name: Create or update the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          notes="$(cat <<EOF
+          Pre-release for #$PR_NUMBER, built from $HEAD_SHA. It is rebuilt on every push and deleted when the PR closes.
+
+          **t3cli**: download the executable for your platform. On macOS and Linux, \`chmod +x\` it first; it is ad-hoc signed only, so macOS may need \`xattr -d com.apple.quarantine\`.
+
+          **Gateway image**: \`docker pull $IMAGE_REF\`
+          EOF
+          )"
+          if gh release view "$RELEASE_TAG" --repo "$repo" > /dev/null 2>&1; then
+            # A release keeps its tag where it was made; move it to the new head.
+            gh api -X PATCH "repos/$repo/git/refs/tags/$RELEASE_TAG" -f sha="$HEAD_SHA" -F force=true > /dev/null
+            gh release edit "$RELEASE_TAG" --repo "$repo" --prerelease --notes "$notes"
+          else
+            gh release create "$RELEASE_TAG" --repo "$repo" --target "$HEAD_SHA" --prerelease \
+              --title "PR #$PR_NUMBER" --notes "$notes"
+          fi
+          gh release upload "$RELEASE_TAG" --repo "$repo" --clobber out/*
+
+      - id: find-comment
+        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
+        with:
+          issue-number: ${{ env.PR_NUMBER }}
+          body-includes: "<!-- pr-release -->"
+
+      - uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        with:
+          issue-number: ${{ env.PR_NUMBER }}
+          comment-id: ${{ steps.find-comment.outputs.comment-id }}
+          edit-mode: replace
+          body: |
+            <!-- pr-release -->
+            ### PR build
+
+            Built from `${{ env.HEAD_SHA }}`.
+
+            - **t3cli** executables: [pre-release `${{ env.RELEASE_TAG }}`](${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.RELEASE_TAG }})
+            - **Gateway image**: `docker pull ${{ env.IMAGE_REF }}`
+
+  cleanup:
+    name: Delete PR release and image
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete the release and its tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+
+      - name: Delete the PR image
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$(jq -rn --arg name "${GITHUB_REPOSITORY#*/}/gateway" '$name | @uri')"
+          base="orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$package/versions"
+          ids="$(gh api --paginate "$base" \
+            --jq ".[] | select(.metadata.container.tags | index(\"$RELEASE_TAG\")) | .id" || true)"
+          if [[ -z "$ids" ]]; then
+            echo "No image tagged $RELEASE_TAG."
+            exit 0
+          fi
+          for id in $ids; do
+            gh api -X DELETE "$base/$id" || echo "::warning::could not delete image version $id"
+          done

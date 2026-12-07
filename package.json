@@ -114,7 +114,8 @@
     "release:check": "pnpm check && pnpm typecheck && pnpm pack --dry-run",
     "release:publish": "changeset publish",
     "sync-upstream": "node scripts/sync-upstream.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:sea": "node scripts/build-sea.ts"
   },
   "dependencies": {
     "@effect/platform-node": "^4.1.6",
@@ -135,6 +136,8 @@
     "@t3tools/shared": "link:upstream-t3code/packages/shared",
     "@total-typescript/shoehorn": "^0.1.2",
     "@types/node": "catalog:",
+    "postject": "1.0.0-alpha.6",
+    "rolldown": "1.2.19",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:",
     "yaml": "catalog:"
