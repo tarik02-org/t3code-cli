@@ -2,8 +2,8 @@ import * as Schema from "effect/Schema";
 import { PlatformError } from "effect/PlatformError";
 
 import { ConfigError } from "../config/error.ts";
-import { UrlError } from "@t3code-tools/client/url/error.ts";
-import { AuthPairingUrlError, AuthTransportError } from "@t3code-tools/client/auth/error.ts";
+import { UrlError } from "@t3code-tools/client/url";
+import { AuthPairingUrlError, AuthTransportError } from "@t3code-tools/client/auth";
 
 export class AuthConfigError extends Schema.TaggedError<AuthConfigError>()("AuthConfigError", {
   message: Schema.String,

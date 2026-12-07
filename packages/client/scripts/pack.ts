@@ -116,14 +116,31 @@ const pack = Effect.gen(function* () {
   const path = yield* Path.Path;
   const packageDir = yield* path
     .fromFileUrl(new URL("..", import.meta.url))
-    .pipe(Effect.mapError(packError("failed to resolve the CLI package's directory")));
+    .pipe(Effect.mapError(packError("failed to resolve the client package's directory")));
   yield* Effect.acquireUseRelease(
     annotateUpstream(packageDir),
-    // The `vp` bin is a `.cmd` shim on Windows that spawn cannot launch, so run its script.
+    // Declaration emit does not fail on type errors, so an annotation that no longer matches
+    // upstream would ship broken declarations; the patched sources are typechecked first.
+    // The bins are `.cmd` shims on Windows that spawn cannot launch, so their scripts run.
     () =>
-      run(process.execPath, [path.join(packageDir, "node_modules/vite-plus/bin/vp"), "pack"], {
-        cwd: packageDir,
-      }),
+      run(
+        process.execPath,
+        [
+          path.join(packageDir, "node_modules/typescript/bin/tsc"),
+          "-p",
+          "tsconfig.dts.json",
+          "--noEmit",
+          "--emitDeclarationOnly",
+          "false",
+        ],
+        { cwd: packageDir },
+      ).pipe(
+        Effect.andThen(
+          run(process.execPath, [path.join(packageDir, "node_modules/vite-plus/bin/vp"), "pack"], {
+            cwd: packageDir,
+          }),
+        ),
+      ),
     (originals) => restoreUpstream(originals).pipe(Effect.orDie),
   );
 });

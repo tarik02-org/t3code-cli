@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { assert, describe, it } from "@effect/vitest";
 
-import { expectFailWithMessage } from "@t3code-tools/client/effect.test-utils.ts";
+import { expectFailWithMessage } from "../../effect.test-utils.ts";
 import { ConfigError } from "../error.ts";
 import {
   defaultEnvironmentNameForLocal,

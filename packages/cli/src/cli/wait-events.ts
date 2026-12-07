@@ -5,8 +5,8 @@ import * as Terminal from "effect/Terminal";
 
 import type { ApplicationError } from "../application/error.ts";
 import type { WaitEvent } from "../application/service.ts";
-import { ThreadSessionError } from "@t3code-tools/client/domain/error.ts";
-import { latestAssistantMessage } from "@t3code-tools/client/domain/thread-lifecycle.ts";
+import { ThreadSessionError } from "@t3code-tools/client/domain";
+import { latestAssistantMessage } from "@t3code-tools/client/domain";
 import type { T3Output } from "./output/service.ts";
 import { formatWaitDoneHuman, formatWaitEventNdjson } from "./format/thread.ts";
 

@@ -248,34 +248,16 @@ importers:
 
   packages/cli:
     dependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.3.0)
       '@napi-rs/keyring':
         specifier: 'catalog:'
         version: 2.1.2
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-      marked:
-        specifier: 'catalog:'
-        version: 18.4.0
-      marked-terminal:
-        specifier: 'catalog:'
-        version: 8.0.1(marked@18.4.0)
-      string-width:
-        specifier: 'catalog:'
-        version: 9.0.0
       undici:
         specifier: 'catalog:'
         version: 8.14.1
-      wrap-ansi:
-        specifier: 'catalog:'
-        version: 10.0.2
     devDependencies:
-      '@ast-grep/cli':
-        specifier: 'catalog:'
-        version: 0.51.3
+      '@effect/platform-node':
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.3.0)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/ui@5.1.2(vitest@5.1.2))(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
@@ -297,31 +279,52 @@ importers:
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
+      marked:
+        specifier: 'catalog:'
+        version: 18.4.0
+      marked-terminal:
+        specifier: 'catalog:'
+        version: 8.0.1(marked@18.4.0)
+      string-width:
+        specifier: 'catalog:'
+        version: 9.0.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@types/node@24.12.4)(@vitest/ui@5.1.2(vitest@5.1.2))(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+      wrap-ansi:
+        specifier: 'catalog:'
+        version: 10.0.2
 
   packages/client:
     dependencies:
       '@effect/platform-node':
         specifier: 4.2.0
         version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.3.0)
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
+    devDependencies:
+      '@ast-grep/cli':
+        specifier: 'catalog:'
+        version: 0.51.3
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/ui@5.1.2(vitest@5.1.2))(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
       '@t3tools/client-runtime':
         specifier: link:../../upstream-t3code/packages/client-runtime
         version: link:../../upstream-t3code/packages/client-runtime
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../upstream-t3code/packages/contracts
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/ui@5.1.2(vitest@5.1.2))(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1)
+      '@t3tools/shared':
+        specifier: link:../../upstream-t3code/packages/shared
+        version: link:../../upstream-t3code/packages/shared
       '@total-typescript/shoehorn':
         specifier: 'catalog:'
         version: 0.1.2

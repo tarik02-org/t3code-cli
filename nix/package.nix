@@ -1,5 +1,4 @@
 {
-  ast-grep,
   autoPatchelfHook,
   cacert,
   fetchPnpmDeps,
@@ -44,7 +43,6 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   nativeBuildInputs = [
-    ast-grep
     installShellFiles
     makeWrapper
     nodejs
@@ -56,15 +54,12 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildInputs = lib.optional stdenv.hostPlatform.isLinux libsecret;
 
-  # The npm ast-grep binary is not linked for the build sandbox.
-  env.AST_GREP_BIN = lib.getExe ast-grep;
-
   noAuditTmpdir = true;
   SSL_CERT_FILE = "${cacert}/etc/ssl/certs/ca-bundle.crt";
 
   buildPhase = ''
     runHook preBuild
-    pnpm build
+    pnpm --filter t3code-cli run build
     runHook postBuild
   '';
 

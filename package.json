@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter t3code-cli run build",
+    "build": "pnpm --filter @t3code-tools/client --filter t3code-cli run build",
     "build:sea": "node packages/ci/src/main.ts sea build",
     "changeset": "changeset",
     "format": "vp fmt",

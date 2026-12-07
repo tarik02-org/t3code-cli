@@ -11,7 +11,7 @@ import {
   type StoredConfigV1File,
 } from "./schema.ts";
 import type { EncryptedConfig } from "../types.ts";
-import { normalizeHttpBaseUrl } from "@t3code-tools/client/url/url.ts";
+import { normalizeHttpBaseUrl } from "@t3code-tools/client/url";
 
 export const emptyEncryptedConfig = (): EncryptedConfig => ({
   version: 2,

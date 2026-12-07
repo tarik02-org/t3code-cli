@@ -10,12 +10,13 @@ Requires Node.js 26 (`.node-version`) and pnpm 10.
 
 ## layout
 
-- `packages/cli`: the `t3code-cli` npm package. Its `pnpm build` patches upstream declarations
-  (`scripts/upstream-declarations`) and packs `dist`; `vite.sea.config.ts` describes the single
-  executable, which `pnpm build:sea` at the root builds.
-- `packages/client`: `@t3code-tools/client`, private and unbuilt: `exports` point at its `src/*.ts`,
-  and the CLI and gateway bundle what they import. Code that talks to a T3 Code server and has no
-  terminal or argv concerns belongs here.
+- `packages/cli`: the `t3code-cli` npm package, a command only: one bundled `dist/bin.js`.
+  `vite.sea.config.ts` describes the single executable, which `pnpm build:sea` at the root builds.
+- `packages/client`: `@t3code-tools/client`, the library. In the workspace its `exports` point at
+  `src`, so the CLI and gateway use it from source; `publishConfig.exports` points a published
+  package at `dist`. Its `pnpm build` patches upstream declarations (`scripts/upstream-declarations`),
+  typechecks them and packs `dist`, upstream bundled in. Code that talks to a T3 Code server and has
+  no terminal or argv concerns belongs here.
 - `packages/gateway`: the gateway.
 - `packages/ci`: the workflows' tools.
 - `upstream-t3code`: the T3 Code submodule, which `pnpm sync-upstream` moves.
@@ -23,8 +24,8 @@ Requires Node.js 26 (`.node-version`) and pnpm 10.
 ## dependencies
 
 Versions live in the `catalog` of `pnpm-workspace.yaml`; manifests say `"catalog:"`, and publishing
-writes the real versions. The exceptions are `effect` and `@effect/platform-node` in `packages/cli`, kept
-as `^` ranges so hosts that use t3cli as a library share one Effect. `pnpm sync-upstream` keeps
+writes the real versions. The exceptions are `effect` and `@effect/platform-node` in `packages/client`, kept
+as `^` ranges so hosts that use it share one Effect. `pnpm sync-upstream` keeps
 them and the upstream-synced catalog entries in step with T3 Code.
 
 ## checks
@@ -40,6 +41,12 @@ pnpm build
 ```
 
 Use `pnpm format` and `pnpm lint:fix` for mechanical fixes.
+
+## upstream
+
+`pnpm sync-upstream` synchronizes dependency versions and patches with the current
+`upstream-t3code` revision. `--target` updates the submodule first; it accepts `stable`, `nightly`,
+`main`, a version such as `0.0.31` or `v0.0.31`, or a Git ref or commit.
 
 ## gateway
 

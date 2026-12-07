@@ -36,8 +36,8 @@ fix: |-
         "shellSnapshot",
         "/api/orchestration/shell",
         never,
-        never,
-        typeof OrchestrationV2ShellSnapshot,
+        Schema.toCodecStringTree<typeof EnvironmentOrchestrationShellSnapshotQuery>,
+        typeof OrchestrationV2ShellHttpSnapshot | typeof OrchestrationV2ShellResumable,
         (typeof EnvironmentOrchestrationSnapshotErrors)[number]
       >
     | EnvironmentOrchestrationEndpoint<

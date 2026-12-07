@@ -2,9 +2,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import type { ModelSelection } from "@t3tools/contracts";
 
-import { ThreadEventError, ThreadWorktreeError } from "@t3code-tools/client/domain/error.ts";
-import { liveRun } from "@t3code-tools/client/domain/thread-lifecycle.ts";
-import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
+import { ThreadEventError, ThreadWorktreeError } from "@t3code-tools/client/domain";
+import { liveRun } from "@t3code-tools/client/domain";
+import { T3Orchestration } from "@t3code-tools/client/orchestration";
 import { mergeModelOptions, resolveUpdateModelSelection } from "./model-selection.ts";
 import type { DispatchResult, UpdateThreadInput } from "./service.ts";
 import {

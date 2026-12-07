@@ -11,7 +11,7 @@ import type { OrchestrationV2Command, OrchestrationV2ThreadProjection } from "@t
 
 import * as CliRuntime from "../cli/runtime/service.ts";
 import { t3CliEnvConfigLayer } from "../config/env/env.test-utils.ts";
-import { T3Orchestration, type Orchestration } from "@t3code-tools/client/orchestration/service.ts";
+import { T3Orchestration, type Orchestration } from "@t3code-tools/client/orchestration";
 import { continueMessage, planDisconnect } from "./thread-disconnect.ts";
 import { makeThreadApplication } from "./threads.ts";
 

@@ -8,21 +8,21 @@ import { T3AuthLive } from "../auth/layer.ts";
 import { T3LocalAuthLive } from "../auth/local.ts";
 import { T3LocalAuthOriginLive } from "../auth/local-origin.ts";
 import { T3LocalAuthTokenLive } from "../auth/local-token.ts";
-import { T3AuthPairingLive } from "@t3code-tools/client/auth/pairing.ts";
-import { T3AuthTransportLive } from "@t3code-tools/client/auth/transport.ts";
+import { T3AuthPairingLive } from "@t3code-tools/client/auth";
+import { T3AuthTransportLive } from "@t3code-tools/client/auth";
 import * as Config from "../config/config.ts";
 import * as Credential from "../config/credential/service.ts";
 import * as Selection from "../config/selection/service.ts";
-import { T3CodeConnectionError } from "@t3code-tools/client/connection/error.ts";
-import { T3PreparedConnectionProviderLive } from "@t3code-tools/client/connection/prepared.ts";
+import { T3CodeConnectionError } from "@t3code-tools/client/connection";
+import { T3PreparedConnectionProviderLive } from "@t3code-tools/client/connection";
 import {
   T3CodeConnectionProvider,
   makeT3CodeConnectionProvider,
-} from "@t3code-tools/client/connection/service.ts";
-import { T3OrchestrationLive } from "@t3code-tools/client/orchestration/layer.ts";
-import { T3RpcLive } from "@t3code-tools/client/rpc/layer.ts";
-import { T3RpcOperationsLive } from "@t3code-tools/client/rpc/operation.ts";
-import { T3RpcSessionFactoryLive } from "@t3code-tools/client/rpc/session.ts";
+} from "@t3code-tools/client/connection";
+import { T3OrchestrationLive } from "@t3code-tools/client/orchestration";
+import { T3RpcLive } from "@t3code-tools/client/rpc";
+import { T3RpcOperationsLive } from "@t3code-tools/client/rpc";
+import { T3RpcSessionFactoryLive } from "@t3code-tools/client/rpc";
 import { NodeSqlClientFactoryLive } from "../sql/node-sqlite-client.ts";
 import { NodeCliPathLayer } from "../cli-path/layer.ts";
 

@@ -1,5 +1,5 @@
 export { T3Auth } from "./service.ts";
-export type { AuthClientPresentationMetadata } from "@t3code-tools/client/contracts/index.ts";
+export type { AuthClientPresentationMetadata } from "@t3code-tools/client/contracts";
 export { T3AuthLive, makeT3Auth } from "./layer.ts";
 export { T3LocalAuth, T3LocalAuthLive, makeT3LocalAuth } from "./local.ts";
 export { T3LocalAuthOrigin, T3LocalAuthOriginLive, makeT3LocalAuthOrigin } from "./local-origin.ts";
@@ -9,7 +9,7 @@ export {
   T3AuthPairingLive,
   makeT3AuthPairing,
   parsePairingUrl,
-} from "@t3code-tools/client/auth/pairing.ts";
+} from "@t3code-tools/client/auth";
 export {
   AuthConfigError,
   AuthLocalDatabaseError,
@@ -20,10 +20,7 @@ export {
   AuthTransportError,
 } from "./error.ts";
 export type { AuthError } from "./error.ts";
-export type {
-  AuthSessionState,
-  AuthWebSocketTicketResult,
-} from "@t3code-tools/client/auth/schema.ts";
+export type { AuthSessionState, AuthWebSocketTicketResult } from "@t3code-tools/client/auth";
 export type {
   AuthConfigInput,
   AuthEnvironmentListItem,

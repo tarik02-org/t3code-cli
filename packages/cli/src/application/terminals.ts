@@ -8,11 +8,11 @@ import {
   ProjectLookupError,
   TerminalLookupError,
   ThreadLookupError,
-} from "@t3code-tools/client/domain/error.ts";
-import { findProjectById } from "@t3code-tools/client/domain/helpers.ts";
-import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
-import { RpcError } from "@t3code-tools/client/rpc/error.ts";
-import { T3RpcOperations } from "@t3code-tools/client/rpc/operation.ts";
+} from "@t3code-tools/client/domain";
+import { findProjectById } from "@t3code-tools/client/domain";
+import { T3Orchestration } from "@t3code-tools/client/orchestration";
+import { RpcError } from "@t3code-tools/client/rpc";
+import { T3RpcOperations } from "@t3code-tools/client/rpc";
 import {
   T3TerminalApplication,
   type T3TerminalApplicationService,

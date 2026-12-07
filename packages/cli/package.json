@@ -23,102 +23,21 @@
     "t3cli": "./dist/bin.js"
   },
   "files": [
-    "dist",
-    "src"
+    "dist"
   ],
   "type": "module",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    },
-    "./application": {
-      "types": "./dist/application.d.ts",
-      "import": "./dist/application.js",
-      "default": "./dist/application.js"
-    },
-    "./auth": {
-      "types": "./dist/auth.d.ts",
-      "import": "./dist/auth.js",
-      "default": "./dist/auth.js"
-    },
-    "./cli": {
-      "types": "./dist/cli.d.ts",
-      "import": "./dist/cli.js",
-      "default": "./dist/cli.js"
-    },
-    "./client-runtime/*": {
-      "types": "./dist/client-runtime/*.d.ts",
-      "import": "./dist/client-runtime/*.js",
-      "default": "./dist/client-runtime/*.js"
-    },
-    "./config": {
-      "types": "./dist/config.d.ts",
-      "import": "./dist/config.js",
-      "default": "./dist/config.js"
-    },
-    "./connection": {
-      "types": "./dist/connection.d.ts",
-      "import": "./dist/connection.js",
-      "default": "./dist/connection.js"
-    },
-    "./contracts": {
-      "types": "./dist/contracts.d.ts",
-      "import": "./dist/contracts.js",
-      "default": "./dist/contracts.js"
-    },
-    "./node": {
-      "types": "./dist/node.d.ts",
-      "import": "./dist/node.js",
-      "default": "./dist/node.js"
-    },
-    "./orchestration": {
-      "types": "./dist/orchestration.d.ts",
-      "import": "./dist/orchestration.js",
-      "default": "./dist/orchestration.js"
-    },
-    "./rpc": {
-      "types": "./dist/rpc.d.ts",
-      "import": "./dist/rpc.js",
-      "default": "./dist/rpc.js"
-    },
-    "./runtime": {
-      "types": "./dist/runtime.d.ts",
-      "import": "./dist/runtime.js",
-      "default": "./dist/runtime.js"
-    },
-    "./shared/*": {
-      "types": "./dist/shared/*.d.ts",
-      "import": "./dist/shared/*.js",
-      "default": "./dist/shared/*.js"
-    },
-    "./t3tools": {
-      "types": "./dist/t3tools.d.ts",
-      "import": "./dist/t3tools.js",
-      "default": "./dist/t3tools.js"
-    },
-    "./package.json": "./package.json"
-  },
   "scripts": {
-    "build": "node scripts/pack.ts",
+    "build": "vp pack",
     "prepack": "pnpm build",
     "test": "vp test run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "^4.2.0",
     "@napi-rs/keyring": "catalog:",
-    "effect": "^4.2.0",
-    "marked": "catalog:",
-    "marked-terminal": "catalog:",
-    "string-width": "catalog:",
-    "undici": "catalog:",
-    "wrap-ansi": "catalog:"
+    "undici": "catalog:"
   },
   "devDependencies": {
-    "@ast-grep/cli": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@t3code-tools/client": "workspace:*",
     "@t3tools/client-runtime": "link:../../upstream-t3code/packages/client-runtime",
@@ -126,8 +45,13 @@
     "@t3tools/shared": "link:../../upstream-t3code/packages/shared",
     "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",
+    "effect": "catalog:",
+    "marked": "catalog:",
+    "marked-terminal": "catalog:",
+    "string-width": "catalog:",
     "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "wrap-ansi": "catalog:"
   },
   "engines": {
     "node": ">=26.0.0"

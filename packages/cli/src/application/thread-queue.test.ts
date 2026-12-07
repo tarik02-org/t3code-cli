@@ -13,8 +13,8 @@ import type {
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 
-import { QueuedRunError } from "@t3code-tools/client/domain/error.ts";
-import { T3Orchestration, type Orchestration } from "@t3code-tools/client/orchestration/service.ts";
+import { QueuedRunError } from "@t3code-tools/client/domain";
+import { T3Orchestration, type Orchestration } from "@t3code-tools/client/orchestration";
 import { makeThreadQueue, queuedRuns } from "./thread-queue.ts";
 
 const requestedAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");

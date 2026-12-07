@@ -3,13 +3,13 @@ import { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { OrchestrationProjectShell, ServerConfig } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { ModelSelectionError } from "@t3code-tools/client/domain/error.ts";
+import { ModelSelectionError } from "@t3code-tools/client/domain";
 import {
   findSelectableModel,
   findSelectableProvider,
   firstSelectableModel,
   firstSelectableProvider,
-} from "@t3code-tools/client/domain/model-config.ts";
+} from "@t3code-tools/client/domain";
 import type { StartThreadInput } from "./service.ts";
 
 export function resolveModelSelection(input: {

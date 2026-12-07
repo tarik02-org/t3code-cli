@@ -1,7 +1,2 @@
-export {
-  normalizeHttpBaseUrl,
-  toWebSocketBaseUrl,
-  toHttpEndpointUrl,
-  toWebSocketEndpointUrl,
-} from "./url.ts";
-export { UrlError } from "./error.ts";
+export * from "./error.ts";
+export * from "./url.ts";

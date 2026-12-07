@@ -1,8 +1,8 @@
 // The T3 Code server API calls the gateway makes, from the shared client: each fails with the
 // EnvironmentFailure that the gateway's own API reports, status included.
 import { EnvironmentFailure } from "@t3code-gateway/contracts/schemas";
-import type { T3CodeServerError } from "@t3code-tools/client/server-api/error.ts";
-import * as ServerApi from "@t3code-tools/client/server-api/http.ts";
+import type { T3CodeServerError } from "@t3code-tools/client/server-api";
+import * as ServerApi from "@t3code-tools/client/server-api";
 import * as Effect from "effect/Effect";
 
 export {
@@ -11,7 +11,7 @@ export {
   mcpClientScopes,
   readEnvironmentId,
   readEnvironmentLabel,
-} from "@t3code-tools/client/server-api/http.ts";
+} from "@t3code-tools/client/server-api";
 
 const asEnvironmentFailure = <A, R>(effect: Effect.Effect<A, T3CodeServerError, R>) =>
   effect.pipe(

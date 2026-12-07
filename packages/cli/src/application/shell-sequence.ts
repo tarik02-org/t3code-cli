@@ -3,8 +3,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
 
-import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
-import { RpcError } from "@t3code-tools/client/rpc/error.ts";
+import { T3Orchestration } from "@t3code-tools/client/orchestration";
+import { RpcError } from "@t3code-tools/client/rpc";
 
 export function waitForShellSequence(input: { readonly sequence: number }) {
   return Effect.gen(function* () {

@@ -3,9 +3,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
-import { QueuedRunError } from "@t3code-tools/client/domain/error.ts";
-import { liveRun } from "@t3code-tools/client/domain/thread-lifecycle.ts";
-import { T3Orchestration } from "@t3code-tools/client/orchestration/service.ts";
+import { QueuedRunError } from "@t3code-tools/client/domain";
+import { liveRun } from "@t3code-tools/client/domain";
+import { T3Orchestration } from "@t3code-tools/client/orchestration";
 import {
   makeQueueResumeCommand,
   makeQueuedRunCancelCommand,
