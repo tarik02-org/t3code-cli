@@ -7,14 +7,14 @@ files:
 rule:
   pattern: |-
     export const OrchestrationV2ThreadStreamItem = withRecordIdTable(
-      Schema.Union([$SYNCHRONIZED, $SNAPSHOT, $EVENT, $UNKNOWN]),
+      Schema.Union([$SYNCHRONIZED, $SNAPSHOT, $EVENT, ...$TEXT_DELTAS.members, $UNKNOWN]),
       $CONTAINER,
     )
 fix: |-
   const OrchestrationV2ThreadStreamSynchronizedItem = $SYNCHRONIZED;
   const OrchestrationV2ThreadStreamSnapshotItem = $SNAPSHOT;
   const OrchestrationV2ThreadStreamEventItem = $EVENT;
-  const OrchestrationV2ThreadStreamItemUnion: Schema.Union<readonly [typeof OrchestrationV2ThreadStreamSynchronizedItem, typeof OrchestrationV2ThreadStreamSnapshotItem, typeof OrchestrationV2ThreadStreamEventItem, typeof $UNKNOWN]> = Schema.Union([OrchestrationV2ThreadStreamSynchronizedItem, OrchestrationV2ThreadStreamSnapshotItem, OrchestrationV2ThreadStreamEventItem, $UNKNOWN]);
+  const OrchestrationV2ThreadStreamItemUnion: Schema.Union<readonly [typeof OrchestrationV2ThreadStreamSynchronizedItem, typeof OrchestrationV2ThreadStreamSnapshotItem, typeof OrchestrationV2ThreadStreamEventItem, ...(typeof $TEXT_DELTAS)["members"], typeof $UNKNOWN]> = Schema.Union([OrchestrationV2ThreadStreamSynchronizedItem, OrchestrationV2ThreadStreamSnapshotItem, OrchestrationV2ThreadStreamEventItem, ...$TEXT_DELTAS.members, $UNKNOWN]);
   // An interface keeps the name in declarations that reference this schema.
   export interface OrchestrationV2ThreadStreamItemSchema extends ReturnType<typeof withRecordIdTable<typeof OrchestrationV2ThreadStreamItemUnion>> {}
   export const OrchestrationV2ThreadStreamItem: OrchestrationV2ThreadStreamItemSchema = withRecordIdTable(OrchestrationV2ThreadStreamItemUnion, $CONTAINER)

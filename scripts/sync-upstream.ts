@@ -440,10 +440,11 @@ const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
 
   for (const dependency of synchronizedDependencies) {
     const version = upstreamWorkspace.config.catalog[dependency];
+    // The gateway's own entries, such as @effect/sql-sqlite-node, match the patterns too; they
+    // keep their version.
     if (version === undefined) {
-      return yield* new SyncUpstreamError({
-        message: `upstream catalog does not define '${dependency}'`,
-      });
+      yield* Console.log(`${dependency}: kept, upstream does not define it`);
+      continue;
     }
     versions[dependency] = version;
     rootWorkspace.document.setIn(["catalog", dependency], version);

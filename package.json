@@ -117,13 +117,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "^4.1.6",
+    "@effect/platform-node": "^4.2.0",
     "@napi-rs/keyring": "^2.1.2",
-    "effect": "^4.1.6",
-    "marked": "^18.3.0",
+    "effect": "^4.2.0",
+    "marked": "^18.4.0",
     "marked-terminal": "^8.0.1",
     "string-width": "^9.0.0",
-    "undici": "^8.14.0",
+    "undici": "^8.14.1",
     "wrap-ansi": "^10.0.2"
   },
   "devDependencies": {

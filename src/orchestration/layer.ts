@@ -87,8 +87,9 @@ export const makeT3Orchestration = Effect.fn("makeT3Orchestration")(function* ()
             if (item.sequence <= current.value.sequence) {
               return Effect.succeed([current, []] as const);
             }
-            if (item.kind === "unknown-event") {
-              // Newer servers add event types; skip them but keep the resume cursor moving.
+            // Newer servers add event types, and send text deltas only to clients that accept
+            // them, which this one does not; skip them but keep the resume cursor moving.
+            if (item.kind === "unknown-event" || item.kind === "text-delta") {
               const next: ThreadState = { ...current.value, sequence: item.sequence, event: null };
               return Effect.succeed([Option.some(next), []] as const);
             }

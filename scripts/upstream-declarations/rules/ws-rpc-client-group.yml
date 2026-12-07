@@ -1,0 +1,11 @@
+# Types the client's group as `WsRpcGroup`, whose RPCs it has: it only swaps the shell stream's
+# decoder for one that reuses unchanged thread rows, which decode to the same type. Its own
+# inferred type is too long to serialize (TS7056).
+id: ws-rpc-client-group
+language: TypeScript
+files:
+  - upstream-t3code/packages/client-runtime/src/rpc/clientGroup.ts
+rule:
+  pattern: export const WsRpcClientGroup = $GROUP
+fix: |-
+  export const WsRpcClientGroup: typeof WsRpcGroup = $GROUP as unknown as typeof WsRpcGroup

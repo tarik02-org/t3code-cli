@@ -4,6 +4,21 @@ import packageJson from "./package.json" with { type: "json" };
 import clientRuntimePackageJson from "./upstream-t3code/packages/client-runtime/package.json" with { type: "json" };
 import sharedPackageJson from "./upstream-t3code/packages/shared/package.json" with { type: "json" };
 
+/** An export's file: a bare string, or its entry under `condition`. */
+function exportPath(
+  conditions: string | Readonly<Record<string, string>>,
+  condition: string,
+): string {
+  if (typeof conditions === "string") {
+    return conditions;
+  }
+  const path = conditions[condition];
+  if (path === undefined) {
+    throw new Error(`export has no "${condition}" condition`);
+  }
+  return path;
+}
+
 function shouldBundlePackDependency(id: string): boolean {
   if (id === "@napi-rs/keyring" || id.startsWith("@napi-rs/keyring-")) {
     return false;
@@ -42,13 +57,13 @@ export default defineConfig({
       ...Object.fromEntries(
         Object.entries(clientRuntimePackageJson.exports).map(([subpath, conditions]) => [
           `client-runtime/${subpath.slice(2)}`,
-          `upstream-t3code/packages/client-runtime/${conditions.default.slice(2)}`,
+          `upstream-t3code/packages/client-runtime/${exportPath(conditions, "default").slice(2)}`,
         ]),
       ),
       ...Object.fromEntries(
         Object.entries(sharedPackageJson.exports).map(([subpath, conditions]) => [
           `shared/${subpath.slice(2)}`,
-          `upstream-t3code/packages/shared/${conditions.import.slice(2)}`,
+          `upstream-t3code/packages/shared/${exportPath(conditions, "import").slice(2)}`,
         ]),
       ),
     },
