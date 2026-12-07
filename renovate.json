@@ -7,21 +7,13 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Kyiv",
-  "schedule": [
-    "* 0-5 * * 1"
-  ],
+  "schedule": ["* 0-5 * * 1"],
   "minimumReleaseAge": "1 day",
-  "labels": [
-    "dependencies"
-  ],
-  "gitIgnoredAuthors": [
-    "311718328+t3code-cli-release[bot]@users.noreply.github.com"
-  ],
+  "labels": ["dependencies"],
+  "gitIgnoredAuthors": ["311718328+t3code-cli-release[bot]@users.noreply.github.com"],
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": [
-      "* 0-5 1 * *"
-    ]
+    "schedule": ["* 0-5 1 * *"]
   },
   "nix": {
     "enabled": true
@@ -30,9 +22,7 @@
     {
       "customType": "regex",
       "description": "T3 Code web apps bundled into the container",
-      "managerFilePatterns": [
-        "/^packages/gateway/server/src/bin/download-t3code-web-dist\\.ts$/"
-      ],
+      "managerFilePatterns": ["/^packages/gateway/server/src/bin/download-t3code-web-dist\\.ts$/"],
       "matchStrings": [
         "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+)\\s+tag: \"(?<currentValue>[^\"]+)\",\\s+sha256: \"(?<currentDigest>[a-f0-9]{64})\""
       ],
@@ -41,9 +31,7 @@
     {
       "customType": "regex",
       "description": "Binaries the Containerfile downloads, annotated with a `# renovate:` comment",
-      "managerFilePatterns": [
-        "/^packages/gateway/Containerfile$/"
-      ],
+      "managerFilePatterns": ["/^packages/gateway/Containerfile$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s+ARG \\w+=(?<currentValue>\\S+)"
       ],
@@ -54,17 +42,9 @@
   "packageRules": [
     {
       "description": "Runtime dependencies ship in the image, so they get a changeset",
-      "matchDepTypes": [
-        "dependencies",
-        "pnpm.catalog.default",
-        "overrides",
-        "pnpm.overrides"
-      ],
+      "matchDepTypes": ["dependencies", "pnpm.catalog.default", "overrides", "pnpm.overrides"],
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset"
-      ]
+      "labels": ["dependencies", "changeset"]
     },
     {
       "description": "Build and type tooling, wherever it is declared",
@@ -82,123 +62,70 @@
         "@changesets/**"
       ],
       "semanticCommitType": "chore",
-      "labels": [
-        "dependencies"
-      ]
+      "labels": ["dependencies"]
     },
     {
-      "matchFileNames": [
-        "packages/gateway/screenshots/**"
-      ],
+      "matchFileNames": ["packages/gateway/screenshots/**"],
       "semanticCommitType": "chore",
-      "labels": [
-        "dependencies"
-      ]
+      "labels": ["dependencies"]
     },
     {
       "description": "Effect betas move together",
-      "matchPackageNames": [
-        "effect",
-        "@effect/**",
-        "!@effect/tsgo"
-      ],
+      "matchPackageNames": ["effect", "@effect/**", "!@effect/tsgo"],
       "groupName": "effect",
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset"
-      ]
+      "labels": ["dependencies", "changeset"]
     },
     {
-      "matchPackageNames": [
-        "vite-plus",
-        "@voidzero-dev/vite-plus-core"
-      ],
+      "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"],
       "groupName": "vite-plus"
     },
     {
-      "matchPackageNames": [
-        "drizzle-orm",
-        "drizzle-kit"
-      ],
+      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
       "groupName": "drizzle",
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset"
-      ],
+      "labels": ["dependencies", "changeset"],
       "description": "Skip commit-hash builds such as 1.0.0-rc.5-ab785fc; patches/ is keyed to the installed version",
       "allowedVersions": "!/-[0-9a-f]{7}$/"
     },
     {
       "description": "Node runs in CI and in the image; keep every pin on the same release",
-      "matchDepNames": [
-        "node"
-      ],
+      "matchDepNames": ["node"],
       "groupName": "node",
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset",
-        "build-image"
-      ]
+      "labels": ["dependencies", "changeset", "build-image"]
     },
     {
-      "matchDepNames": [
-        "pnpm"
-      ],
+      "matchDepNames": ["pnpm"],
       "groupName": "pnpm"
     },
     {
       "description": "Base image and binaries bundled into the container; build-image makes CI build the image, since tags such as node:<version>-alpine<version> may not exist",
-      "matchFileNames": [
-        "packages/gateway/Containerfile"
-      ],
+      "matchFileNames": ["packages/gateway/Containerfile"],
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset",
-        "build-image"
-      ]
+      "labels": ["dependencies", "changeset", "build-image"]
     },
     {
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "groupName": "github actions",
-      "matchDepTypes": [
-        "action"
-      ]
+      "matchDepTypes": ["action"]
     },
     {
-      "matchDepNames": [
-        "t3code-web-stable",
-        "t3code-web-nightly"
-      ],
+      "matchDepNames": ["t3code-web-stable", "t3code-web-nightly"],
       "semanticCommitType": "fix",
-      "labels": [
-        "dependencies",
-        "changeset"
-      ]
+      "labels": ["dependencies", "changeset"]
     },
     {
-      "matchDepNames": [
-        "t3code-web-stable"
-      ],
+      "matchDepNames": ["t3code-web-stable"],
       "commitMessageTopic": "bundled t3 code web stable"
     },
     {
       "description": "Keep the nightly pin on nightlies, skipping preview builds",
-      "matchDepNames": [
-        "t3code-web-nightly"
-      ],
+      "matchDepNames": ["t3code-web-nightly"],
       "commitMessageTopic": "bundled t3 code web nightly",
       "ignoreUnstable": false,
       "allowedVersions": "/-nightly\\./"
     }
   ],
-  "includePaths": [
-    "packages/gateway/**",
-    ".github/**"
-  ]
+  "includePaths": ["packages/gateway/**", ".github/**"]
 }
