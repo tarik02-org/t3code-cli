@@ -1,3 +1,4 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -146,6 +147,26 @@ const asToolError =
       Effect.mapError((error) => new CompanionToolError({ message: error.message, tool })),
     );
 
+/**
+ * Ends a tool call that waits on an unreachable environment with an error, well before the
+ * client's idle limit. Not for `yield`, whose waiting is the point.
+ */
+const toolDeadline =
+  (tool: string) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    self.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(30),
+        orElse: () =>
+          Effect.fail(
+            new CompanionToolError({
+              message: "timed out after 30s: a T3 Code environment it needs is unreachable",
+              tool,
+            }),
+          ),
+      }),
+    );
+
 const callerRef = (input: {
   readonly callerThreadId: string;
   readonly callerEnvironment?: string | undefined;
@@ -169,6 +190,7 @@ const CompanionToolkitHandlers = CompanionToolkit.toLayer(
             continued,
           })),
           asToolError("thread_disconnect"),
+          toolDeadline("thread_disconnect"),
         ),
       yield: (input) =>
         follows
@@ -183,6 +205,7 @@ const CompanionToolkitHandlers = CompanionToolkit.toLayer(
           .pipe(
             Effect.map(({ link, state, current }) => ({ link, state, current })),
             asToolError("follow"),
+            toolDeadline("follow"),
           ),
       unfollow: (input) =>
         follows
@@ -196,6 +219,7 @@ const CompanionToolkitHandlers = CompanionToolkit.toLayer(
           .pipe(
             Effect.map((ended) => ({ ended })),
             asToolError("unfollow"),
+            toolDeadline("unfollow"),
           ),
     });
   }),

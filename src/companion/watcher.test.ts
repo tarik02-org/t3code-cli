@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { OrchestrationV2ShellStreamItem } from "@t3tools/contracts";
 
-import { isThreadListSnapshot } from "./watcher.ts";
+import { isThreadListSnapshot, nextReconnectDelay } from "./watcher.ts";
 
 type SnapshotItem = Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>;
 
@@ -27,5 +27,17 @@ describe("isThreadListSnapshot", () => {
         }),
       ),
     );
+  });
+});
+
+describe("nextReconnectDelay", () => {
+  it("doubles after each failed attempt, up to two minutes", () => {
+    assert.equal(nextReconnectDelay(5_000, false), 10_000);
+    assert.equal(nextReconnectDelay(80_000, false), 120_000);
+    assert.equal(nextReconnectDelay(120_000, false), 120_000);
+  });
+
+  it("starts over after a stream that stayed up", () => {
+    assert.equal(nextReconnectDelay(120_000, true), 5_000);
   });
 });

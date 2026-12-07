@@ -64,8 +64,11 @@ export const makeT3RpcOperations = Effect.fn("makeT3RpcOperations")(function* ()
     method: string,
     operation: (client: WsClient) => Effect.Effect<A, CliRpcOperationError, R>,
   ): Effect.Effect<A, RpcError, R> =>
-    rpc.getClient.pipe(
-      Effect.flatMap((client) => operation(client)),
+    rpc.getConnection.pipe(
+      // The client never settles a call whose socket closed; the close fails it instead.
+      Effect.flatMap((connection) =>
+        operation(connection.client).pipe(Effect.raceFirst(connection.closed)),
+      ),
       Effect.tapError((error) =>
         Predicate.isTagged(error, "RpcClientError") ? rpc.disconnect : Effect.void,
       ),

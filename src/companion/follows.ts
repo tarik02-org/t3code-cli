@@ -59,6 +59,9 @@ import {
 } from "./yield.ts";
 
 const tickInterval = Duration.seconds(2);
+/** The longest one round of checks and deliveries may take. */
+const tickTimeout = Duration.seconds(60);
+const readTimeout = Duration.seconds(30);
 /** How long a delivery that failed waits before it is tried again. */
 const retryDelay = Duration.seconds(30);
 const deliveryTimeout = Duration.seconds(30);
@@ -716,6 +719,7 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
         toRead,
         (ref) =>
           readLeftOut(ref).pipe(
+            Effect.timeout(readTimeout),
             Effect.catchCause((cause) =>
               Effect.logWarning(`could not read followed thread ${threadRefKey(ref)}`, cause),
             ),
@@ -749,6 +753,8 @@ export const makeCompanionFollows = Effect.fn("makeCompanionFollows")(function* 
     );
 
   const run = tick.pipe(
+    // One call stuck on a dropped connection must not hold up every later delivery.
+    Effect.timeout(tickTimeout),
     Effect.catchCause((cause) => Effect.logWarning("follow check failed", cause)),
     Effect.andThen(Effect.sleep(tickInterval)),
     Effect.forever,
