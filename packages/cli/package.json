@@ -39,10 +39,10 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@tarik02/t3code-client": "workspace:*",
     "@t3tools/client-runtime": "link:../../upstream-t3code/packages/client-runtime",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "link:../../upstream-t3code/packages/shared",
+    "@tarik02/t3code-client": "workspace:*",
     "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
