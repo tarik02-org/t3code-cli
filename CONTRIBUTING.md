@@ -6,12 +6,24 @@
 pnpm install
 ```
 
-Requires Node.js 24 and pnpm 10.
+Requires Node.js 26 (`.node-version`) and pnpm 10.
+
+## layout
+
+- `packages/cli`: the `t3code-cli` npm package. Its `pnpm build` patches upstream declarations
+  (`scripts/upstream-declarations`) and packs `dist`; `vite.sea.config.ts` describes the single
+  executable, which `pnpm build:sea` at the root builds.
+- `packages/client`: `@t3code-tools/client`, private and unbuilt: `exports` point at its `src/*.ts`,
+  and the CLI and gateway bundle what they import. Code that talks to a T3 Code server and has no
+  terminal or argv concerns belongs here.
+- `packages/gateway`: the gateway.
+- `packages/ci`: the workflows' tools.
+- `upstream-t3code`: the T3 Code submodule, which `pnpm sync-upstream` moves.
 
 ## dependencies
 
 Versions live in the `catalog` of `pnpm-workspace.yaml`; manifests say `"catalog:"`, and publishing
-writes the real versions. The exceptions are `effect` and `@effect/platform-node` in the CLI, kept
+writes the real versions. The exceptions are `effect` and `@effect/platform-node` in `packages/cli`, kept
 as `^` ranges so hosts that use t3cli as a library share one Effect. `pnpm sync-upstream` keeps
 them and the upstream-synced catalog entries in step with T3 Code.
 
@@ -20,25 +32,19 @@ them and the upstream-synced catalog entries in step with T3 Code.
 Run the checks before opening a pull request:
 
 ```sh
-pnpm check
-pnpm typecheck
-pnpm build
-```
-
-Useful focused commands:
-
-```sh
 pnpm format:check
 pnpm lint
-pnpm release:check
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
 Use `pnpm format` and `pnpm lint:fix` for mechanical fixes.
 
 ## gateway
 
-The gateway lives in `packages/gateway` and builds against the CLI from this repo. Run its checks
-from that directory; `pnpm build` there builds the CLI first:
+The gateway lives in `packages/gateway` and uses `packages/client` from source. Run its checks
+from that directory:
 
 ```sh
 cd packages/gateway
@@ -59,7 +65,7 @@ release tags `gateway-v<version>`, which builds and publishes the container imag
 - Keep feature code grouped under its module (e.g. `config/credential/cipher.ts`, `config/url/error.ts`) with sibling-only `index.ts` barrels — no standalone `error/` directories, but each feature owns an `error.ts` when needed.
 - Top-level module files use the module name (e.g. `config/config.ts` for `T3Config`, `config/error.ts` for shared config errors).
 - Use `it.layer(ConfigPlatformLayer)` for config/auth tests that need filesystem, path, and crypto only — not full `NodeServices.layer`.
-- Use `CliRuntime.layerTest()` for cwd fixtures and `config/env/env.test-utils.ts` for `HOME`.
+- Use `CliRuntime.layerTest()` for cwd fixtures and `config/env/env.test-utils.ts` for `HOME` (in `packages/cli`).
 - Split tests by module/concern; keep integration files under ~120 lines when possible.
 - Reserve full app-layer smoke tests for CLI routing and end-to-end wiring only.
 

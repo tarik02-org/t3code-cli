@@ -1,16 +1,16 @@
 {
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
     "exactOptionalPropertyTypes": true,
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": true,
     "target": "ES2024",
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "src/**/*.ts", "vite.config.ts", "vite.sea.config.ts"]
+  "include": ["scripts/**/*.ts", "vite.config.ts"]
 }

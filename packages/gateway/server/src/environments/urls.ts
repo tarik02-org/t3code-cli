@@ -1,15 +1,11 @@
-export const stripTrailingSlash = (url: string) => (url.endsWith("/") ? url.slice(0, -1) : url);
+import { stripTrailingSlash } from "@t3code-tools/client/url/url.ts";
+
+export { joinBaseUrl, stripTrailingSlash } from "@t3code-tools/client/url/url.ts";
 
 export const deriveWsBaseUrl = (httpBaseUrl: string) => {
   const parsed = new URL(httpBaseUrl);
   parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
   return stripTrailingSlash(parsed.toString());
-};
-
-export const joinBaseUrl = (baseUrl: string, path: string) => {
-  const base = stripTrailingSlash(baseUrl);
-  const suffix = path.startsWith("/") ? path : `/${path}`;
-  return `${base}${suffix}`;
 };
 
 export const computePublicUrls = (slug: string, publicBaseDomain: string) => {

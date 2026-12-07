@@ -1,0 +1,50 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "paths": {
+      "@t3tools/client-runtime/*": [
+        "../../upstream-t3code/packages/client-runtime/src/*/index.ts",
+        "../../upstream-t3code/packages/client-runtime/src/*.ts"
+      ],
+      "@t3tools/contracts": ["../../upstream-t3code/packages/contracts/src/index.ts"],
+      "@t3tools/contracts/*": ["../../upstream-t3code/packages/contracts/src/*.ts"],
+      "@t3tools/shared/*": ["../../upstream-t3code/packages/shared/src/*.ts"],
+      "@t3tools/source-control-*/client/definition": [
+        "../../upstream-t3code/packages/source-control-*/src/client/definition.ts"
+      ],
+      "@t3code-tools/client/*": ["../client/src/*"]
+    },
+    "rootDir": "../.."
+  },
+  "include": [
+    "src/bin.ts",
+    "src/index.ts",
+    "src/application/index.ts",
+    "src/auth/index.ts",
+    "src/cli/index.ts",
+    "src/config/index.ts",
+    "src/connection/index.ts",
+    "src/contracts/index.ts",
+    "src/node/index.ts",
+    "src/orchestration/index.ts",
+    "src/rpc/index.ts",
+    "src/runtime/index.ts",
+    "src/t3tools/index.ts",
+    "../client/src/**/*.ts",
+    "../../upstream-t3code/packages/client-runtime/src/**/*.ts",
+    "../../upstream-t3code/packages/shared/src/**/*.ts",
+    "../../upstream-t3code/packages/source-control-*/src/client/**/*.ts",
+    "../../upstream-t3code/packages/source-control-core/src/shared/**/*.ts",
+    "../../upstream-t3code/packages/provider-*/src/client.ts",
+    "../../upstream-t3code/packages/provider-core/src/modelShortName.ts"
+  ],
+  "exclude": [
+    "../client/src/**/*.test.ts",
+    "../client/src/**/*.test-utils.ts",
+    "../../upstream-t3code/**/*.test.ts",
+    "../../upstream-t3code/**/*.bench.ts"
+  ]
+}

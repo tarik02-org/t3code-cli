@@ -409,7 +409,8 @@ const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const packageJsonPath = path.join(root, "package.json");
+  // The CLI is the package that takes upstream's versions as ranges (effect, @effect/*).
+  const packageJsonPath = path.join(root, "packages/cli/package.json");
   const workspacePath = path.join(root, "pnpm-workspace.yaml");
   const upstreamWorkspacePath = path.join(submodulePath, "pnpm-workspace.yaml");
   const packageJsonSource = yield* fs

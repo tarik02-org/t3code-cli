@@ -59,7 +59,7 @@ jobs:
         with:
           # sea pack reads the asset from the name each download's directory gets.
           name: exe-${{ matrix.asset }}
-          path: dist-sea/t3cli*
+          path: packages/cli/dist-sea/t3cli*
           if-no-files-found: error
           retention-days: 1
 

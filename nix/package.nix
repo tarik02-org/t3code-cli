@@ -20,7 +20,7 @@
 let
   nodejs = nodejs_24;
   pnpm = pnpm_10;
-  version = (builtins.fromJSON (builtins.readFile "${src}/package.json")).version;
+  version = (builtins.fromJSON (builtins.readFile "${src}/packages/cli/package.json")).version;
   sourceWithUpstream = runCommand "t3code-cli-${version}-source" { } ''
     cp --recursive --no-preserve=mode ${src} $out
     chmod --recursive u+w $out
@@ -73,10 +73,10 @@ stdenv.mkDerivation (finalAttrs: {
 
     app="$out/libexec/t3code-cli"
     mkdir -p "$out/bin" "$app/node_modules/@napi-rs"
-    cp -r dist package.json "$app/"
+    cp -r packages/cli/dist packages/cli/package.json "$app/"
     # dist bundles every other dependency; these load at runtime.
-    cp -rL node_modules/undici "$app/node_modules/"
-    cp -rL node_modules/@napi-rs/keyring "$app/node_modules/@napi-rs/"
+    cp -rL packages/cli/node_modules/undici "$app/node_modules/"
+    cp -rL packages/cli/node_modules/@napi-rs/keyring "$app/node_modules/@napi-rs/"
     for binding in node_modules/.pnpm/@napi-rs+keyring-*/node_modules/@napi-rs/keyring-*; do
       cp -rL "$binding" "$app/node_modules/@napi-rs/"
     done
