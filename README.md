@@ -2,6 +2,8 @@
 
 Non-interactive CLI for [t3code](https://t3code.dev) — manage projects, models, and agent threads from the terminal.
 
+This repository also holds [T3 Code Gateway](packages/gateway/README.md), which manages several self-hosted T3 Code environments behind one entry point.
+
 ## Installation
 
 ```sh
