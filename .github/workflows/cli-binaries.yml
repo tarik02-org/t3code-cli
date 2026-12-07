@@ -1,0 +1,108 @@
+name: t3cli binaries
+
+# Builds t3cli as single executables on each platform's own runner (an SEA blob runs only on the
+# Node that made it), then packs them as one archive per platform with a SHA256SUMS file, in the
+# artifact `t3cli-archives`. Archive names follow mise's os/arch words, so
+# `mise use 'github:<repo>[version_prefix=t3code-cli@]'` finds the right one.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit or tag to build.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: t3cli (${{ matrix.asset }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: linux-x64
+            runner: ubuntu-latest
+          - asset: linux-arm64
+            runner: ubuntu-24.04-arm
+          - asset: macos-arm64
+            runner: macos-15
+          - asset: windows-x64
+            runner: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: checkout upstream submodule
+        run: git submodule update --init --depth=1 upstream-t3code
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      # The executable is a copy of this Node binary, so its version is the one users run.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build:sea
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t3cli-raw-${{ matrix.asset }}
+          path: |
+            dist-sea/t3cli
+            dist-sea/t3cli.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  archive:
+    name: Pack archives
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: t3cli-raw-*
+          path: raw
+
+      # Artifacts drop the executable bit; the tarballs carry it again.
+      - name: pack
+        run: |
+          set -euo pipefail
+          mkdir out
+          for dir in raw/t3cli-raw-*; do
+            asset="${dir#raw/t3cli-raw-}"
+            if [[ "$asset" == windows-* ]]; then
+              (cd "$dir" && zip -9 -q "$GITHUB_WORKSPACE/out/t3cli-$asset.zip" t3cli.exe)
+            else
+              chmod +x "$dir/t3cli"
+              tar -czf "out/t3cli-$asset.tar.gz" -C "$dir" t3cli
+            fi
+          done
+          (cd out && sha256sum -- * > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      # mise checks these attestations when it installs from a public repo.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/t3cli-*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: t3cli-archives
+          path: out/*
+          if-no-files-found: error
+          retention-days: 1
