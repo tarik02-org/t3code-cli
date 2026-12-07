@@ -1,4 +1,4 @@
-name: renovate changeset
+name: gateway renovate changeset
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ jobs:
   changeset:
     # renovate.json labels the updates that change what ships in the image.
     if: >-
-      github.repository == 'tarik02-org/t3code-gateway' &&
+      github.repository_owner == 'tarik02-org' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'renovate/') &&
       contains(github.event.pull_request.labels.*.name, 'changeset')
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
-          app-id: ${{ vars.APP_ID }}
+          client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,8 +49,8 @@ jobs:
           printf -- '---\n"@t3code-gateway/server": patch\n---\n\n%s\n' "${summary^}" >"$file"
 
           # renovate.json lists this author in gitIgnoredAuthors, so Renovate keeps rebasing the branch.
-          git config user.name "t3code-gateway-release[bot]"
-          git config user.email "311177698+t3code-gateway-release[bot]@users.noreply.github.com"
+          git config user.name "t3code-cli-release[bot]"
+          git config user.email "311718328+t3code-cli-release[bot]@users.noreply.github.com"
           git add "$file"
           git commit -m "chore: add changeset"
           git push

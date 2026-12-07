@@ -1,8 +1,8 @@
-name: Publish PR image
+name: gateway PR image
 
 on:
   workflow_run:
-    workflows: [build]
+    workflows: [gateway]
     types: [completed]
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: pr-image-publish-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  group: gateway-pr-image-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
       PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       RUN_ID: ${{ github.event.workflow_run.id }}
-      IMAGE_REF: ghcr.io/${{ github.repository }}:pr-${{ github.event.workflow_run.pull_requests[0].number }}
+      IMAGE_REF: ghcr.io/${{ github.repository }}/gateway:pr-${{ github.event.workflow_run.pull_requests[0].number }}
       ARTIFACT_NAME: pr-image-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
     steps:
       - id: eligibility

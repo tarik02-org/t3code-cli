@@ -1,5 +1,5 @@
 name: Build container artifact
-description: Build the bundled T3 Code gateway container artifact.
+description: Build the gateway's container artifact.
 
 inputs:
   artifact-kind:
@@ -20,10 +20,12 @@ runs:
 
     - name: Download bundled T3 Code versions
       shell: bash
+      working-directory: packages/gateway
       run: pnpm download:t3code-web
 
     - name: Prepare container runtime
       shell: bash
+      working-directory: packages/gateway
       run: T3CODE_WEB_DIST=packaging/runtime/t3code-web-dist pnpm package:runtime
 
     - name: Build PR container artifact
@@ -34,7 +36,8 @@ runs:
         VERSION: ${{ inputs.version }}
       with:
         files: docker-bake.hcl
-        source: .
+        source: packages/gateway
+        workdir: packages/gateway
         set: |
           *.platform=linux/amd64
           *.output=type=docker,dest=pr-image.tar
@@ -44,7 +47,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
-        path: pr-image.tar
+        path: packages/gateway/pr-image.tar
         if-no-files-found: error
         retention-days: 7
 
@@ -53,6 +56,6 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
-        path: packaging/runtime/app
+        path: packages/gateway/packaging/runtime/app
         if-no-files-found: error
         retention-days: 1

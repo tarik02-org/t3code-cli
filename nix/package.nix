@@ -34,8 +34,16 @@ stdenv.mkDerivation (finalAttrs: {
   src = sourceWithUpstream;
   strictDeps = true;
 
+  # The workspace also holds the gateway; this package installs only the CLI and what it uses.
+  pnpmWorkspaces = [ "t3code-cli..." ];
+
   pnpmDeps = fetchPnpmDeps {
-    inherit (finalAttrs) pname version src;
+    inherit (finalAttrs)
+      pname
+      version
+      src
+      pnpmWorkspaces
+      ;
     inherit pnpm;
     fetcherVersion = 4;
     hash = "sha256-lwmGDXH7+6t2GKUdKzdKzllfqJjvBifHACjbzYiLNp4=";
