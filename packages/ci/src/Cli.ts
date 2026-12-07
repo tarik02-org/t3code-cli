@@ -16,24 +16,19 @@ const seaBuild = Command.make(
       Flag.withDescription("The CLI package's directory (default: the repository root)"),
       Flag.optional,
     ),
-    out: Flag.String("out").pipe(
-      Flag.withDescription("Where the build goes (default: dist-sea in the CLI's directory)"),
-      Flag.optional,
-    ),
   },
-  Effect.fnUntraced(function* ({ cli, out }) {
+  Effect.fnUntraced(function* ({ cli }) {
     const path = yield* Path.Path;
     // The repository root, which holds this package as packages/ci.
     const cliDir = Option.isSome(cli)
       ? path.resolve(cli.value)
       : path.resolve(import.meta.dirname, "../../..");
-    const outDir = Option.isSome(out) ? path.resolve(out.value) : path.join(cliDir, "dist-sea");
-    const executable = yield* Sea.buildExecutable({ cli: cliDir, out: outDir });
+    const executable = yield* Sea.buildExecutable(cliDir);
     yield* Console.log(`built ${executable}`);
   }),
 ).pipe(
   Command.withDescription(
-    "Build t3cli as a single executable for this platform, in <out>/bin/<asset>/",
+    "Build t3cli as a single executable for this platform with the CLI's vite.sea.config.ts, and check that it runs",
   ),
 );
 
@@ -41,7 +36,7 @@ const seaPack = Command.make(
   "pack",
   {
     from: Flag.String("from").pipe(
-      Flag.withDescription("A directory with one directory of executables per asset"),
+      Flag.withDescription("A directory with an exe-<asset> directory of executables per asset"),
     ),
     to: Flag.String("to").pipe(Flag.withDescription("Where the archives and SHA256SUMS go")),
   },

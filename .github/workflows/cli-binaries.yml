@@ -57,9 +57,9 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: t3cli-raw-${{ matrix.asset }}
-          # Holds <asset>/t3cli, so the downloads merge into one directory per asset.
-          path: dist-sea/bin
+          # sea pack reads the asset from the name each download's directory gets.
+          name: exe-${{ matrix.asset }}
+          path: dist-sea/t3cli*
           if-no-files-found: error
           retention-days: 1
 
@@ -80,9 +80,8 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: t3cli-raw-*
+          pattern: exe-*
           path: raw
-          merge-multiple: true
 
       - run: node packages/ci/src/main.ts sea pack --from raw --to out
 
