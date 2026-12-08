@@ -12,6 +12,11 @@ on:
         description: Commit or tag to build.
         required: true
         type: string
+      version:
+        description: The version the executables report, when not the CLI package's own (nightlies).
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -52,6 +57,14 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      - name: set the nightly version
+        if: inputs.version != ''
+        working-directory: packages/cli
+        shell: bash
+        run: npm pkg set version="$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
 
       - run: pnpm build:sea
 

@@ -16,6 +16,7 @@ export const PackageVersion = Schema.Struct({
   id: Schema.Int,
   /** The manifest's digest, `sha256:…`. */
   name: Schema.String,
+  created_at: Schema.DateTimeUtcFromString,
   metadata: Schema.Struct({
     container: Schema.Struct({ tags: Schema.Array(Schema.String) }),
   }),
@@ -29,6 +30,8 @@ export const Release = Schema.Struct({
   id: Schema.Int,
   tag_name: Schema.String,
   html_url: Schema.String,
+  prerelease: Schema.Boolean,
+  created_at: Schema.DateTimeUtcFromString,
   /** A URL template, `https://uploads.github.com/…/assets{?name,label}`. */
   upload_url: Schema.String,
   assets: Schema.Array(ReleaseAsset),
@@ -58,6 +61,8 @@ export class GitHub extends Context.Service<
       id: number,
     ) => Effect.Effect<void, GitHubError>;
     readonly releaseByTag: (tag: string) => Effect.Effect<Option.Option<Release>, GitHubError>;
+    /** Every release of the repository, all pages. */
+    readonly releases: Effect.Effect<ReadonlyArray<Release>, GitHubError>;
     /** Creates a release on `tag`, which must exist. */
     readonly createRelease: (
       tag: string,
@@ -80,6 +85,7 @@ export class GitHub extends Context.Service<
 
 const Owner = Schema.Struct({ type: Schema.String });
 const PackageVersions = Schema.Array(PackageVersion);
+const Releases = Schema.Array(Release);
 
 /** Recovers from an answer with one of `statuses`; any other failure stays. */
 const onStatus =
@@ -164,6 +170,8 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
       onStatus([404], () => Effect.succeed(Option.none())),
     );
 
+  const releases = getAll(`${repo}/releases?per_page=100`, Releases);
+
   const createRelease = (tag: string, fields: ReleaseFields) =>
     HttpClientRequest.post(url(`${repo}/releases`)).pipe(
       HttpClientRequest.bodyJsonUnsafe({ tag_name: tag, ...fields }),
@@ -218,6 +226,7 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
     packageVersions,
     deletePackageVersion,
     releaseByTag,
+    releases,
     createRelease,
     updateRelease,
     deleteRelease,
