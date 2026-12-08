@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.image.outputs.version }}
+      extra_tags: ${{ steps.image.outputs.extra_tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,6 +62,7 @@ jobs:
         name: Resolve image metadata
         if: >-
           startsWith(github.ref, 'refs/tags/gateway-v') ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
           (github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository)
         shell: bash
@@ -71,8 +73,15 @@ jobs:
         run: |
           set -euo pipefail
 
+          extra_tags=""
           if [[ "$RELEASE_TAG" == gateway-v* ]]; then
             version="${RELEASE_TAG#gateway-v}"
+            artifact_kind="release"
+            artifact_name="runtime-app"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/master ]]; then
+            # A nightly of master: :nightly-<commit>, and :nightly moves to it.
+            version="nightly-${GITHUB_SHA::12}"
+            extra_tags="nightly"
             artifact_kind="release"
             artifact_name="runtime-app"
           else
@@ -85,6 +94,7 @@ jobs:
             echo "version=$version"
             echo "artifact_kind=$artifact_kind"
             echo "artifact_name=$artifact_name"
+            echo "extra_tags=$extra_tags"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build container artifact
@@ -96,9 +106,12 @@ jobs:
           version: ${{ steps.image.outputs.version }}
 
   publish:
-    name: Publish release image
+    name: Publish image
     needs: build
-    if: ${{ startsWith(github.ref, 'refs/tags/gateway-v') }}
+    # A release, or a nightly of master.
+    if: >-
+      startsWith(github.ref, 'refs/tags/gateway-v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -125,8 +138,18 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository }}/gateway
           VERSION: ${{ needs.build.outputs.version }}
+          EXTRA_TAGS: ${{ needs.build.outputs.extra_tags }}
         with:
           files: docker-bake.hcl
           source: packages/gateway
           workdir: packages/gateway
           push: true
+
+      - if: github.ref == 'refs/heads/master'
+        uses: ./.github/actions/setup-ci
+
+      - name: prune nightly images
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/ci/src/main.ts nightly prune-images --keep 15

@@ -23,7 +23,10 @@ concurrency:
 
 jobs:
   binaries:
-    if: startsWith(github.event.release.tag_name || inputs.tag, 't3code-cli@')
+    # Nightlies (t3code-cli@<version>-nightly.<time>) are published with their archives.
+    if: >-
+      startsWith(github.event.release.tag_name || inputs.tag, 't3code-cli@') &&
+      !contains(github.event.release.tag_name || inputs.tag, '-nightly.')
     uses: ./.github/workflows/cli-binaries.yml
     permissions:
       contents: read
