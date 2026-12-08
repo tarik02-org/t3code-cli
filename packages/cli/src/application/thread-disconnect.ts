@@ -1,5 +1,5 @@
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
-import { canDetachThreadProviderSession } from "@t3tools/client-runtime/state/thread-workflows";
+import type { OrchestrationV2ThreadProjection } from "@tarik02/t3code-client/contracts";
+import { canDetachThreadProviderSession } from "@tarik02/t3code-client/state";
 
 import { liveRun } from "@tarik02/t3code-client/domain";
 

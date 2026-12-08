@@ -3,8 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
-import { resolveSnoozePreset as resolveSnoozePresetSetting } from "@t3tools/client-runtime/state/thread-settled";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { resolveSnoozePreset as resolveSnoozePresetSetting } from "@tarik02/t3code-client/state";
+import type { SnoozePresetSetting } from "@tarik02/t3code-client/contracts";
 
 import { T3Application } from "../../application/service.ts";
 import { loadT3CliEnv } from "../../config/env/env.ts";

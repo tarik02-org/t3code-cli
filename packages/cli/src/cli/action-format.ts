@@ -2,7 +2,7 @@ import type {
   OrchestrationProjectShell,
   ProjectScript,
   TerminalSessionSnapshot,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import { formatRecord, formatTable } from "./format/human.ts";
 

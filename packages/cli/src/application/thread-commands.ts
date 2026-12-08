@@ -13,7 +13,7 @@ import {
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
   type ServerConfig,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 import { makeCommandId } from "./command-id.ts";
 import { resolveModelSelection } from "./model-selection.ts";
 import type { MessageAuthor, SendMode, SendThreadInput, StartThreadInput } from "./service.ts";

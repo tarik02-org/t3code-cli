@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@tarik02/t3code-client/contracts";
 
 import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
 import { RpcError } from "@tarik02/t3code-client/rpc";

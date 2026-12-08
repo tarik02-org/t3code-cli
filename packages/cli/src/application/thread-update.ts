@@ -1,6 +1,6 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import type { ModelSelection } from "@t3tools/contracts";
+import type { ModelSelection } from "@tarik02/t3code-client/contracts";
 
 import { ThreadEventError, ThreadWorktreeError } from "@tarik02/t3code-client/domain";
 import { liveRun } from "@tarik02/t3code-client/domain";

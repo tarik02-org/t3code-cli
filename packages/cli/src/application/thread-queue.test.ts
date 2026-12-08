@@ -11,7 +11,7 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeThreadQueue, queuedRuns } from "./thread-queue.ts";

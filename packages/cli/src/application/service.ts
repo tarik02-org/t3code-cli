@@ -19,7 +19,7 @@ import type {
   TerminalMetadataStreamEvent,
   TerminalSessionSnapshot,
   TerminalSummary,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import type { ApplicationError } from "./error.ts";
 import type { QueuedRun } from "./thread-queue.ts";

@@ -1,4 +1,4 @@
-import type { OrchestrationProjectShell } from "@t3tools/contracts";
+import type { OrchestrationProjectShell } from "@tarik02/t3code-client/contracts";
 
 import { formatRecord, formatTable } from "./human.ts";
 

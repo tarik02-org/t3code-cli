@@ -26,7 +26,12 @@
     "src/node/index.ts",
     "src/orchestration/index.ts",
     "src/rpc/index.ts",
-    "src/url/index.ts"
+    "src/state/index.ts",
+    "src/url/index.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/environmentStreams.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadRequests.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadSettled.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadWorkflows.ts"
   ],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts"]
 }

@@ -1,7 +1,7 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@tarik02/t3code-client/contracts";
 
 import { liveRun } from "@tarik02/t3code-client/domain";
 import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";

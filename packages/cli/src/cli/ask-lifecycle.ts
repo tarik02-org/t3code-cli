@@ -4,8 +4,8 @@ import * as Stream from "effect/Stream";
 import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+} from "@tarik02/t3code-client/contracts";
+import { derivePendingThreadRequests } from "@tarik02/t3code-client/state";
 
 import type { T3ApplicationService } from "../application/service.ts";
 import type { T3CliEnvShape } from "../config/env/env.ts";

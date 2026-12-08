@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import type {
   ThreadSearchResult,

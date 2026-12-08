@@ -1,7 +1,11 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
-import { ProjectId, type ProjectMutation, type ProjectScript } from "@t3tools/contracts";
+import {
+  ProjectId,
+  type ProjectMutation,
+  type ProjectScript,
+} from "@tarik02/t3code-client/contracts";
 
 import { makeCommandId } from "./command-id.ts";
 

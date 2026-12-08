@@ -12,7 +12,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import * as CliRuntime from "../cli/runtime/service.ts";
 import { t3CliEnvConfigLayer } from "../config/env/env.test-utils.ts";

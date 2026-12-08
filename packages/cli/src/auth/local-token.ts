@@ -2,7 +2,7 @@ import {
   AuthStandardClientScopes,
   AuthSessionId,
   type AuthEnvironmentScope,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";

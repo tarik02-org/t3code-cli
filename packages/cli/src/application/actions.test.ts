@@ -14,7 +14,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   ProjectMutation,
   ProjectScript,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
 import { makeActionApplication, nextProjectScriptId } from "./actions.ts";

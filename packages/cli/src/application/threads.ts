@@ -13,13 +13,13 @@ import type {
   OrchestrationV2ThreadShell,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
-} from "@t3tools/contracts";
-import { RunId } from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
+import { RunId } from "@tarik02/t3code-client/contracts";
 import {
   derivePendingThreadRequests,
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
-} from "@t3tools/client-runtime/state/thread-requests";
+} from "@tarik02/t3code-client/state";
 
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";

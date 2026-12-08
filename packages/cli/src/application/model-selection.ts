@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
-import { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
-import type { OrchestrationProjectShell, ServerConfig } from "@t3tools/contracts";
+import { ModelSelection, ProviderInstanceId } from "@tarik02/t3code-client/contracts";
+import type { OrchestrationProjectShell, ServerConfig } from "@tarik02/t3code-client/contracts";
 import * as Schema from "effect/Schema";
 
 import { ModelSelectionError } from "@tarik02/t3code-client/domain";

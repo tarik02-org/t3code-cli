@@ -2,7 +2,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { WS_METHODS, type TerminalSummary } from "@t3tools/contracts";
+import { WS_METHODS, type TerminalSummary } from "@tarik02/t3code-client/contracts";
 
 import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
 import { findProjectById } from "@tarik02/t3code-client/domain";

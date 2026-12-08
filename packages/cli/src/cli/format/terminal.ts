@@ -1,4 +1,4 @@
-import type { TerminalSessionSnapshot, TerminalSummary } from "@t3tools/contracts";
+import type { TerminalSessionSnapshot, TerminalSummary } from "@tarik02/t3code-client/contracts";
 
 import { formatTable } from "./human.ts";
 

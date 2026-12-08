@@ -8,7 +8,7 @@ import {
   type OrchestrationProjectShell,
   type OrchestrationV2ShellSnapshot,
   type ProjectScript,
-} from "@t3tools/contracts";
+} from "@tarik02/t3code-client/contracts";
 
 import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
 import { findProjectById, resolveProjectScope } from "@tarik02/t3code-client/domain";

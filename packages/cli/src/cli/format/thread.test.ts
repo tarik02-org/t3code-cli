@@ -2,7 +2,7 @@ import "vite-plus/test/config";
 
 import { assert, describe, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@tarik02/t3code-client/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { formatThreadsHuman } from "./thread.ts";
