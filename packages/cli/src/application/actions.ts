@@ -10,9 +10,9 @@ import {
   type ProjectScript,
 } from "@tarik02/t3code-client/contracts";
 
-import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
-import { findProjectById, resolveProjectScope } from "@tarik02/t3code-client/domain";
-import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
+import { ProjectLookupError, ThreadLookupError } from "../domain/index.ts";
+import { findProjectById, resolveProjectScope } from "../domain/index.ts";
+import { T3CodeOrchestration } from "../server/orchestration.ts";
 import { makeProjectScriptsUpdateMutation } from "./project-commands.ts";
 import {
   T3ActionApplication,

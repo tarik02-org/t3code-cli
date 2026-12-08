@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import { CliRuntime } from "../cli/runtime/service.ts";
-import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
-import { ProjectLookupError } from "@tarik02/t3code-client/domain";
-import { resolveProjectScope } from "@tarik02/t3code-client/domain";
+import { T3CodeOrchestration } from "../server/orchestration.ts";
+import { ProjectLookupError } from "../domain/index.ts";
+import { resolveProjectScope } from "../domain/index.ts";
 import { makeProjectCreateMutation, makeProjectDeleteMutation } from "./project-commands.ts";
 import { T3ProjectApplication, type T3ProjectApplicationService } from "./service.ts";
 

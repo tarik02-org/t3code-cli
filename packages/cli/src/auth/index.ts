@@ -9,7 +9,7 @@ export {
   T3CodeAuthPairingLive,
   makeT3CodeAuthPairing,
   parsePairingUrl,
-} from "@tarik02/t3code-client/auth";
+} from "./remote/index.ts";
 export {
   AuthConfigError,
   AuthLocalDatabaseError,
@@ -20,7 +20,7 @@ export {
   AuthTransportError,
 } from "./error.ts";
 export type { AuthError } from "./error.ts";
-export type { AuthSessionState, AuthWebSocketTicketResult } from "@tarik02/t3code-client/auth";
+export type { AuthSessionState, AuthWebSocketTicketResult } from "./remote/index.ts";
 export type {
   AuthConfigInput,
   AuthEnvironmentListItem,

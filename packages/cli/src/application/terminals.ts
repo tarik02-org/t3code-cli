@@ -4,11 +4,13 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { WS_METHODS, type TerminalSummary } from "@tarik02/t3code-client/contracts";
 
-import { ProjectLookupError, ThreadLookupError } from "@tarik02/t3code-client/domain";
-import { findProjectById } from "@tarik02/t3code-client/domain";
-import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
-import { RpcError } from "@tarik02/t3code-client/rpc";
-import { T3CodeRpcOperations } from "@tarik02/t3code-client/rpc";
+import { ProjectLookupError, ThreadLookupError } from "../domain/index.ts";
+import { findProjectById } from "../domain/index.ts";
+import { resendAfterSocketLoss } from "@tarik02/t3code-client/operations";
+import { currentSession, request, subscribe } from "@tarik02/t3code-client/rpc";
+import { T3Environment } from "../server/environment.ts";
+import { RpcError } from "../server/error.ts";
+import { T3CodeOrchestration } from "../server/orchestration.ts";
 import {
   T3TerminalApplication,
   type T3TerminalApplicationService,
@@ -20,30 +22,44 @@ import { TerminalLookupError } from "./error.ts";
 export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
   const orchestration = yield* T3CodeOrchestration;
-  const rpc = yield* T3CodeRpcOperations;
+  const environment = yield* T3Environment;
+  const run = <TTag extends Parameters<typeof request>[0]>(
+    tag: TTag,
+    input: Parameters<typeof request<TTag>>[1],
+  ) => environment.run(tag, resendAfterSocketLoss(request(tag, input)));
 
   const attachTerminal: T3TerminalApplicationService["attachTerminal"] = (input) =>
-    rpc.subscribe(WS_METHODS.terminalAttach, (client) =>
-      client[WS_METHODS.terminalAttach]({
-        threadId: input.terminal.threadId,
-        terminalId: input.terminal.terminalId,
-        cwd: input.terminal.cwd,
-        worktreePath: input.terminal.worktreePath,
-        ...(input.cols !== undefined ? { cols: input.cols } : {}),
-        ...(input.rows !== undefined ? { rows: input.rows } : {}),
-      }),
+    // Bound to one session, as before: the stream ends when the server ends the attach.
+    environment.runStream(
+      WS_METHODS.terminalAttach,
+      Stream.unwrap(
+        currentSession().pipe(
+          Effect.map((session) =>
+            session.client[WS_METHODS.terminalAttach]({
+              threadId: input.terminal.threadId,
+              terminalId: input.terminal.terminalId,
+              cwd: input.terminal.cwd,
+              worktreePath: input.terminal.worktreePath,
+              ...(input.cols !== undefined ? { cols: input.cols } : {}),
+              ...(input.rows !== undefined ? { rows: input.rows } : {}),
+            }),
+          ),
+        ),
+      ),
     );
 
   const watchTerminalMetadata: T3TerminalApplicationService["watchTerminalMetadata"] = () =>
-    rpc.subscribe(WS_METHODS.subscribeTerminalMetadata, (client) =>
-      client[WS_METHODS.subscribeTerminalMetadata]({}),
+    environment.runStream(
+      WS_METHODS.subscribeTerminalMetadata,
+      subscribe(WS_METHODS.subscribeTerminalMetadata, {}),
     );
 
   const getTerminalMetadataSnapshot = (): Effect.Effect<ReadonlyArray<TerminalSummary>, RpcError> =>
     Effect.gen(function* () {
       const item = yield* Stream.runHead(
-        rpc.subscribe(WS_METHODS.subscribeTerminalMetadata, (client) =>
-          client[WS_METHODS.subscribeTerminalMetadata]({}),
+        environment.runStream(
+          WS_METHODS.subscribeTerminalMetadata,
+          subscribe(WS_METHODS.subscribeTerminalMetadata, {}),
         ),
       );
       const value = Option.getOrUndefined(item);
@@ -124,24 +140,20 @@ export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(func
 
     const terminalId = input.terminalId ?? `t3cli-${yield* crypto.uuidV4()}`;
     const cwd = thread.worktreePath ?? project.workspaceRoot;
-    const opened = yield* rpc.run(WS_METHODS.terminalOpen, (client) =>
-      client[WS_METHODS.terminalOpen]({
-        threadId: thread.id,
-        terminalId,
-        cwd,
-        worktreePath: thread.worktreePath ?? null,
-        ...(input.env !== undefined ? { env: input.env } : {}),
-      }),
-    );
+    const opened = yield* run(WS_METHODS.terminalOpen, {
+      threadId: thread.id,
+      terminalId,
+      cwd,
+      worktreePath: thread.worktreePath ?? null,
+      ...(input.env !== undefined ? { env: input.env } : {}),
+    });
 
     if (input.command !== undefined) {
-      yield* rpc.run(WS_METHODS.terminalWrite, (client) =>
-        client[WS_METHODS.terminalWrite]({
-          threadId: thread.id,
-          terminalId,
-          data: `${input.command}\r`,
-        }),
-      );
+      yield* run(WS_METHODS.terminalWrite, {
+        threadId: thread.id,
+        terminalId,
+        data: `${input.command}\r`,
+      });
       const refreshed = yield* Stream.runHead(
         attachTerminal({
           terminal: {
@@ -165,13 +177,11 @@ export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(func
     readonly terminal: TerminalRef;
     readonly data: string;
   }) {
-    yield* rpc.run(WS_METHODS.terminalWrite, (client) =>
-      client[WS_METHODS.terminalWrite]({
-        threadId: input.terminal.threadId,
-        terminalId: input.terminal.terminalId,
-        data: input.data,
-      }),
-    );
+    yield* run(WS_METHODS.terminalWrite, {
+      threadId: input.terminal.threadId,
+      terminalId: input.terminal.terminalId,
+      data: input.data,
+    });
   });
 
   const resizeTerminal = Effect.fn("T3ApplicationLive.resizeTerminal")(function* (input: {
@@ -179,26 +189,22 @@ export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(func
     readonly cols: number;
     readonly rows: number;
   }) {
-    yield* rpc.run(WS_METHODS.terminalResize, (client) =>
-      client[WS_METHODS.terminalResize]({
-        threadId: input.terminal.threadId,
-        terminalId: input.terminal.terminalId,
-        cols: input.cols,
-        rows: input.rows,
-      }),
-    );
+    yield* run(WS_METHODS.terminalResize, {
+      threadId: input.terminal.threadId,
+      terminalId: input.terminal.terminalId,
+      cols: input.cols,
+      rows: input.rows,
+    });
   });
 
   const destroyTerminal = Effect.fn("T3ApplicationLive.destroyTerminal")(function* (
     terminal: TerminalRef,
   ) {
-    yield* rpc.run(WS_METHODS.terminalClose, (client) =>
-      client[WS_METHODS.terminalClose]({
-        threadId: terminal.threadId,
-        terminalId: terminal.terminalId,
-        deleteHistory: true,
-      }),
-    );
+    yield* run(WS_METHODS.terminalClose, {
+      threadId: terminal.threadId,
+      terminalId: terminal.terminalId,
+      deleteHistory: true,
+    });
   });
 
   return T3TerminalApplication.of({

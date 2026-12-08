@@ -2,9 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import { ThreadSessionError } from "@tarik02/t3code-client/domain";
-import { isThreadActive, threadStatus } from "@tarik02/t3code-client/domain";
-import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
+import { ThreadSessionError } from "../domain/index.ts";
+import { isThreadActive, threadStatus } from "../domain/index.ts";
+import { T3CodeOrchestration } from "../server/orchestration.ts";
 import type { WaitEvent } from "./service.ts";
 
 export function watchThread(input: { readonly threadId: string }) {

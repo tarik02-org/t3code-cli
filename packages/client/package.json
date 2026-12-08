@@ -1,7 +1,7 @@
 {
   "name": "@tarik02/t3code-client",
   "version": "0.0.0",
-  "description": "A client for T3 Code servers: connections, auth, RPC and orchestration",
+  "description": "T3 Code's client runtime for Node: its connection, RPC, operations and state modules, and the Node host they run on",
   "keywords": [
     "client",
     "effect",
@@ -23,23 +23,35 @@
   ],
   "type": "module",
   "exports": {
-    "./auth": "./src/auth/index.ts",
-    "./connection": "./src/connection/index.ts",
+    "./authorization": "./src/authorization.ts",
+    "./connection": "./src/connection.ts",
     "./contracts": "./src/contracts/index.ts",
-    "./domain": "./src/domain/index.ts",
+    "./environment": "./src/environment.ts",
+    "./errors": "./src/errors.ts",
     "./node": "./src/node/index.ts",
-    "./orchestration": "./src/orchestration/index.ts",
-    "./rpc": "./src/rpc/index.ts",
-    "./state": "./src/state/index.ts",
-    "./url": "./src/url/index.ts",
+    "./operations": "./src/operations.ts",
+    "./platform": "./src/platform.ts",
+    "./rpc": "./src/rpc.ts",
+    "./state/environmentHttpAuth": "./src/state/environmentHttpAuth.ts",
+    "./state/models": "./src/state/models.ts",
+    "./state/orchestration-v2-projection": "./src/state/orchestration-v2-projection.ts",
+    "./state/runtime": "./src/state/runtime.ts",
+    "./state/server": "./src/state/server.ts",
+    "./state/shell": "./src/state/shell.ts",
+    "./state/thread-execution": "./src/state/thread-execution.ts",
+    "./state/thread-requests": "./src/state/thread-requests.ts",
+    "./state/thread-settled": "./src/state/thread-settled.ts",
+    "./state/thread-stream": "./src/state/thread-stream.ts",
+    "./state/thread-workflows": "./src/state/thread-workflows.ts",
+    "./state/threads": "./src/state/threads.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "exports": {
-      "./auth": {
-        "types": "./dist/auth.d.ts",
-        "import": "./dist/auth.js",
-        "default": "./dist/auth.js"
+      "./authorization": {
+        "types": "./dist/authorization.d.ts",
+        "import": "./dist/authorization.js",
+        "default": "./dist/authorization.js"
       },
       "./connection": {
         "types": "./dist/connection.d.ts",
@@ -51,35 +63,95 @@
         "import": "./dist/contracts.js",
         "default": "./dist/contracts.js"
       },
-      "./domain": {
-        "types": "./dist/domain.d.ts",
-        "import": "./dist/domain.js",
-        "default": "./dist/domain.js"
+      "./environment": {
+        "types": "./dist/environment.d.ts",
+        "import": "./dist/environment.js",
+        "default": "./dist/environment.js"
+      },
+      "./errors": {
+        "types": "./dist/errors.d.ts",
+        "import": "./dist/errors.js",
+        "default": "./dist/errors.js"
       },
       "./node": {
         "types": "./dist/node.d.ts",
         "import": "./dist/node.js",
         "default": "./dist/node.js"
       },
-      "./orchestration": {
-        "types": "./dist/orchestration.d.ts",
-        "import": "./dist/orchestration.js",
-        "default": "./dist/orchestration.js"
+      "./operations": {
+        "types": "./dist/operations.d.ts",
+        "import": "./dist/operations.js",
+        "default": "./dist/operations.js"
+      },
+      "./platform": {
+        "types": "./dist/platform.d.ts",
+        "import": "./dist/platform.js",
+        "default": "./dist/platform.js"
       },
       "./rpc": {
         "types": "./dist/rpc.d.ts",
         "import": "./dist/rpc.js",
         "default": "./dist/rpc.js"
       },
-      "./state": {
-        "types": "./dist/state.d.ts",
-        "import": "./dist/state.js",
-        "default": "./dist/state.js"
+      "./state/environmentHttpAuth": {
+        "types": "./dist/state/environmentHttpAuth.d.ts",
+        "import": "./dist/state/environmentHttpAuth.js",
+        "default": "./dist/state/environmentHttpAuth.js"
       },
-      "./url": {
-        "types": "./dist/url.d.ts",
-        "import": "./dist/url.js",
-        "default": "./dist/url.js"
+      "./state/models": {
+        "types": "./dist/state/models.d.ts",
+        "import": "./dist/state/models.js",
+        "default": "./dist/state/models.js"
+      },
+      "./state/orchestration-v2-projection": {
+        "types": "./dist/state/orchestration-v2-projection.d.ts",
+        "import": "./dist/state/orchestration-v2-projection.js",
+        "default": "./dist/state/orchestration-v2-projection.js"
+      },
+      "./state/runtime": {
+        "types": "./dist/state/runtime.d.ts",
+        "import": "./dist/state/runtime.js",
+        "default": "./dist/state/runtime.js"
+      },
+      "./state/server": {
+        "types": "./dist/state/server.d.ts",
+        "import": "./dist/state/server.js",
+        "default": "./dist/state/server.js"
+      },
+      "./state/shell": {
+        "types": "./dist/state/shell.d.ts",
+        "import": "./dist/state/shell.js",
+        "default": "./dist/state/shell.js"
+      },
+      "./state/thread-execution": {
+        "types": "./dist/state/thread-execution.d.ts",
+        "import": "./dist/state/thread-execution.js",
+        "default": "./dist/state/thread-execution.js"
+      },
+      "./state/thread-requests": {
+        "types": "./dist/state/thread-requests.d.ts",
+        "import": "./dist/state/thread-requests.js",
+        "default": "./dist/state/thread-requests.js"
+      },
+      "./state/thread-settled": {
+        "types": "./dist/state/thread-settled.d.ts",
+        "import": "./dist/state/thread-settled.js",
+        "default": "./dist/state/thread-settled.js"
+      },
+      "./state/thread-stream": {
+        "types": "./dist/state/thread-stream.d.ts",
+        "import": "./dist/state/thread-stream.js",
+        "default": "./dist/state/thread-stream.js"
+      },
+      "./state/thread-workflows": {
+        "types": "./dist/state/thread-workflows.d.ts",
+        "import": "./dist/state/thread-workflows.js",
+        "default": "./dist/state/thread-workflows.js"
+      },
+      "./state/threads": {
+        "types": "./dist/state/threads.d.ts",
+        "import": "./dist/state/threads.js",
+        "default": "./dist/state/threads.js"
       },
       "./package.json": "./package.json"
     },
@@ -92,7 +164,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "^4.2.0",
     "effect": "^4.2.0"
   },
   "devDependencies": {
@@ -101,7 +172,6 @@
     "@t3tools/client-runtime": "link:../../upstream-t3code/packages/client-runtime",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/shared": "link:../../upstream-t3code/packages/shared",
-    "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:"

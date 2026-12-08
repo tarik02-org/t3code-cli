@@ -1,7 +1,7 @@
 import type { OrchestrationV2ThreadProjection } from "@tarik02/t3code-client/contracts";
-import { canDetachThreadProviderSession } from "@tarik02/t3code-client/state";
+import { canDetachThreadProviderSession } from "@tarik02/t3code-client/state/thread-workflows";
 
-import { liveRun } from "@tarik02/t3code-client/domain";
+import { liveRun } from "../domain/index.ts";
 
 /** The message T3 Code's Resume sends to continue an interrupted run. */
 export const continueMessage = "Continue where you left off.";

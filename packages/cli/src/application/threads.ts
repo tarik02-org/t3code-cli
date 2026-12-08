@@ -19,22 +19,18 @@ import {
   derivePendingThreadRequests,
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
-} from "@tarik02/t3code-client/state";
+} from "@tarik02/t3code-client/state/thread-requests";
 
 import { CliRuntime } from "../cli/runtime/service.ts";
-import { T3CodeOrchestration } from "@tarik02/t3code-client/orchestration";
-import {
-  ProjectLookupError,
-  ThreadLookupError,
-  ThreadSessionError,
-} from "@tarik02/t3code-client/domain";
-import { resolveProjectScope } from "@tarik02/t3code-client/domain";
+import { T3CodeOrchestration } from "../server/orchestration.ts";
+import { ProjectLookupError, ThreadLookupError, ThreadSessionError } from "../domain/index.ts";
+import { resolveProjectScope } from "../domain/index.ts";
 import {
   liveRun,
   threadLastError,
   threadStatus,
   type ThreadLifecycleStatus,
-} from "@tarik02/t3code-client/domain";
+} from "../domain/index.ts";
 import { mergeModelOptions } from "./model-selection.ts";
 import type {
   CallbackThreadInput,

@@ -4,8 +4,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag } from "effect/cli";
 import { T3Application } from "../application/service.ts";
-import { isThreadActive, runAnswer } from "@tarik02/t3code-client/domain";
-import { ThreadSessionError } from "@tarik02/t3code-client/domain";
+import { isThreadActive, runAnswer } from "../domain/index.ts";
+import { ThreadSessionError } from "../domain/index.ts";
 import { loadT3CliEnv } from "../config/env/env.ts";
 import {
   archivePolicyChoices,

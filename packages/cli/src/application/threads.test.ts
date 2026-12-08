@@ -16,7 +16,7 @@ import type {
 
 import * as CliRuntime from "../cli/runtime/service.ts";
 import { t3CliEnvConfigLayer } from "../config/env/env.test-utils.ts";
-import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "../server/orchestration.ts";
 import { makeThreadApplication } from "./threads.ts";
 
 function makeThread(

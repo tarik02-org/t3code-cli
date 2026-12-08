@@ -16,7 +16,7 @@ import type {
   ProjectScript,
 } from "@tarik02/t3code-client/contracts";
 
-import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "../server/orchestration.ts";
 import { makeActionApplication, nextProjectScriptId } from "./actions.ts";
 import { T3TerminalApplication, type CreateTerminalInput } from "./service.ts";
 import { ProjectActionLookupError, ProjectActionValidationError } from "./error.ts";

@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 
 import packageJson from "./package.json" with { type: "json" };
 
-/** The package's entry points, one per module: `./connection` builds `src/connection/index.ts`. */
+/** The package's entry points, one per module: `./connection` builds `src/connection.ts`. */
 const entry = Object.fromEntries(
   Object.entries(packageJson.exports)
     .filter(([subpath]) => subpath !== "./package.json")
@@ -43,7 +43,8 @@ export default defineConfig({
       codeSplitting: {
         groups: [
           {
-            name: (id) => (id.endsWith(".d.ts") ? "shared.d" : "shared"),
+            // Declarations bundled from dependencies end in `.d.mts` or `.d.cts`, as gt-i18n's do.
+            name: (id) => (/\.d\.[cm]?ts$/.test(id) ? "shared.d" : "shared"),
             minShareCount: 2,
           },
         ],

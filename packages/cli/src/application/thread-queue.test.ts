@@ -13,7 +13,7 @@ import type {
   OrchestrationV2ThreadProjection,
 } from "@tarik02/t3code-client/contracts";
 
-import { T3CodeOrchestration, type Orchestration } from "@tarik02/t3code-client/orchestration";
+import { T3CodeOrchestration, type Orchestration } from "../server/orchestration.ts";
 import { makeThreadQueue, queuedRuns } from "./thread-queue.ts";
 import { QueuedRunError } from "./error.ts";
 

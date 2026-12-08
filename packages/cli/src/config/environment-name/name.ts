@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 
 import { ConfigError } from "../error.ts";
-import { normalizeHttpBaseUrl } from "@tarik02/t3code-client/url";
+import { normalizeHttpBaseUrl } from "../url/index.ts";
 
 const environmentNamePattern = /^[A-Za-z0-9._-]+$/;
 

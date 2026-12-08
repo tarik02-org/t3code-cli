@@ -22,7 +22,7 @@ import {
 } from "./resolve/resolve.ts";
 import { T3ConfigSelection } from "./selection/service.ts";
 import type { EnvironmentSummary, ResolvedConfig, UpsertEnvironmentInput } from "./types.ts";
-import { normalizeHttpBaseUrl } from "@tarik02/t3code-client/url";
+import { normalizeHttpBaseUrl } from "./url/index.ts";
 
 export class T3Config extends Context.Service<
   T3Config,

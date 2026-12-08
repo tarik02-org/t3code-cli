@@ -19,19 +19,19 @@
     "rootDir": "../.."
   },
   "include": [
-    "src/auth/index.ts",
-    "src/connection/index.ts",
+    "src/*.ts",
     "src/contracts/index.ts",
-    "src/domain/index.ts",
     "src/node/index.ts",
-    "src/orchestration/index.ts",
-    "src/rpc/index.ts",
-    "src/state/index.ts",
-    "src/url/index.ts",
+    "src/state/*.ts",
     "../../upstream-t3code/packages/client-runtime/src/state/environmentStreams.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/orchestrationV2Projection.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadExecution.ts",
     "../../upstream-t3code/packages/client-runtime/src/state/threadRequests.ts",
     "../../upstream-t3code/packages/client-runtime/src/state/threadSettled.ts",
-    "../../upstream-t3code/packages/client-runtime/src/state/threadWorkflows.ts"
+    "../../upstream-t3code/packages/client-runtime/src/state/threadStream.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadWorkflows.ts",
+    "../../upstream-t3code/packages/source-control-core/src/shared/definition.ts",
+    "../../upstream-t3code/packages/source-control-core/src/shared/threadPullRequests.ts"
   ],
   "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts"]
 }
