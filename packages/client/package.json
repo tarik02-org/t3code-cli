@@ -1,9 +1,23 @@
 {
   "name": "@tarik02/t3code-client",
   "version": "0.0.0",
-  "private": true,
   "description": "A client for T3 Code servers: connections, auth, RPC and orchestration",
+  "keywords": [
+    "client",
+    "effect",
+    "t3code"
+  ],
+  "homepage": "https://github.com/tarik02-org/t3code-tools/tree/master/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/tarik02-org/t3code-tools/issues"
+  },
   "license": "MIT",
+  "author": "tarik02 <taras.fomin@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02-org/t3code-tools.git",
+    "directory": "packages/client"
+  },
   "files": [
     "dist"
   ],
@@ -68,7 +82,8 @@
         "default": "./dist/url.js"
       },
       "./package.json": "./package.json"
-    }
+    },
+    "access": "public"
   },
   "scripts": {
     "build": "node scripts/pack.ts",
