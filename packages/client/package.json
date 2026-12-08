@@ -1,0 +1,112 @@
+{
+  "name": "@tarik02/t3code-client",
+  "version": "0.0.0",
+  "description": "A client for T3 Code servers: connections, auth, RPC and orchestration",
+  "keywords": [
+    "client",
+    "effect",
+    "t3code"
+  ],
+  "homepage": "https://github.com/tarik02-org/t3code-tools/tree/master/packages/client#readme",
+  "bugs": {
+    "url": "https://github.com/tarik02-org/t3code-tools/issues"
+  },
+  "license": "MIT",
+  "author": "tarik02 <taras.fomin@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02-org/t3code-tools.git",
+    "directory": "packages/client"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    "./auth": "./src/auth/index.ts",
+    "./connection": "./src/connection/index.ts",
+    "./contracts": "./src/contracts/index.ts",
+    "./domain": "./src/domain/index.ts",
+    "./node": "./src/node/index.ts",
+    "./orchestration": "./src/orchestration/index.ts",
+    "./rpc": "./src/rpc/index.ts",
+    "./state": "./src/state/index.ts",
+    "./url": "./src/url/index.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      "./auth": {
+        "types": "./dist/auth.d.ts",
+        "import": "./dist/auth.js",
+        "default": "./dist/auth.js"
+      },
+      "./connection": {
+        "types": "./dist/connection.d.ts",
+        "import": "./dist/connection.js",
+        "default": "./dist/connection.js"
+      },
+      "./contracts": {
+        "types": "./dist/contracts.d.ts",
+        "import": "./dist/contracts.js",
+        "default": "./dist/contracts.js"
+      },
+      "./domain": {
+        "types": "./dist/domain.d.ts",
+        "import": "./dist/domain.js",
+        "default": "./dist/domain.js"
+      },
+      "./node": {
+        "types": "./dist/node.d.ts",
+        "import": "./dist/node.js",
+        "default": "./dist/node.js"
+      },
+      "./orchestration": {
+        "types": "./dist/orchestration.d.ts",
+        "import": "./dist/orchestration.js",
+        "default": "./dist/orchestration.js"
+      },
+      "./rpc": {
+        "types": "./dist/rpc.d.ts",
+        "import": "./dist/rpc.js",
+        "default": "./dist/rpc.js"
+      },
+      "./state": {
+        "types": "./dist/state.d.ts",
+        "import": "./dist/state.js",
+        "default": "./dist/state.js"
+      },
+      "./url": {
+        "types": "./dist/url.d.ts",
+        "import": "./dist/url.js",
+        "default": "./dist/url.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/pack.ts",
+    "prepack": "pnpm build",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-node": "^4.2.0",
+    "effect": "^4.2.0"
+  },
+  "devDependencies": {
+    "@ast-grep/cli": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@t3tools/client-runtime": "link:../../upstream-t3code/packages/client-runtime",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "link:../../upstream-t3code/packages/shared",
+    "@total-typescript/shoehorn": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  }
+}

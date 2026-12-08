@@ -1,0 +1,37 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "paths": {
+      "@t3tools/client-runtime/*": [
+        "../../upstream-t3code/packages/client-runtime/src/*/index.ts",
+        "../../upstream-t3code/packages/client-runtime/src/*.ts"
+      ],
+      "@t3tools/contracts": ["../../upstream-t3code/packages/contracts/src/index.ts"],
+      "@t3tools/contracts/*": ["../../upstream-t3code/packages/contracts/src/*.ts"],
+      "@t3tools/shared/*": ["../../upstream-t3code/packages/shared/src/*.ts"],
+      "@t3tools/source-control-*/client/definition": [
+        "../../upstream-t3code/packages/source-control-*/src/client/definition.ts"
+      ]
+    },
+    "rootDir": "../.."
+  },
+  "include": [
+    "src/auth/index.ts",
+    "src/connection/index.ts",
+    "src/contracts/index.ts",
+    "src/domain/index.ts",
+    "src/node/index.ts",
+    "src/orchestration/index.ts",
+    "src/rpc/index.ts",
+    "src/state/index.ts",
+    "src/url/index.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/environmentStreams.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadRequests.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadSettled.ts",
+    "../../upstream-t3code/packages/client-runtime/src/state/threadWorkflows.ts"
+  ],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test-utils.ts"]
+}

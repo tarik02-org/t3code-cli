@@ -13,16 +13,16 @@ const seaBuild = Command.make(
   "build",
   {
     cli: Flag.String("cli").pipe(
-      Flag.withDescription("The CLI package's directory (default: the repository root)"),
+      Flag.withDescription("The CLI package's directory (default: packages/cli)"),
       Flag.optional,
     ),
   },
   Effect.fnUntraced(function* ({ cli }) {
     const path = yield* Path.Path;
-    // The repository root, which holds this package as packages/ci.
+    // The CLI package, beside this one in packages/.
     const cliDir = Option.isSome(cli)
       ? path.resolve(cli.value)
-      : path.resolve(import.meta.dirname, "../../..");
+      : path.resolve(import.meta.dirname, "../../cli");
     const executable = yield* Sea.buildExecutable(cliDir);
     yield* Console.log(`built ${executable}`);
   }),

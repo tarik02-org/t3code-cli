@@ -3,7 +3,8 @@
   "compilerOptions": {
     "composite": true,
     "types": ["node"],
-    "lib": ["ESNext", "esnext.disposable"],
+    // DOM: the shared client typechecks upstream client-runtime, which also runs in browsers.
+    "lib": ["ESNext", "esnext.disposable", "DOM"],
     "plugins": [
       {
         "name": "@effect/language-service",

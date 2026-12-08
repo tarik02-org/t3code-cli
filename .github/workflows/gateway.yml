@@ -45,10 +45,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile --offline
 
-      # The gateway's server types the CLI from its built declarations.
-      - name: build the CLI
-        run: pnpm --filter t3code-cli run build
-
       - run: pnpm fmt:check
         working-directory: packages/gateway
 

@@ -409,7 +409,8 @@ const synchronizeConfig = Effect.fn("synchronizeConfig")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const packageJsonPath = path.join(root, "package.json");
+  // The client library takes upstream's Effect versions as ranges, which hosts share.
+  const packageJsonPath = path.join(root, "packages/client/package.json");
   const workspacePath = path.join(root, "pnpm-workspace.yaml");
   const upstreamWorkspacePath = path.join(submodulePath, "pnpm-workspace.yaml");
   const packageJsonSource = yield* fs

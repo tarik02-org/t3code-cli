@@ -18,10 +18,10 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
     "@t3code-gateway/contracts": "workspace:*",
+    "@tarik02/t3code-client": "workspace:*",
     "drizzle-orm": "catalog:",
     "effect": "catalog:",
     "fflate": "catalog:",
-    "t3code-cli": "workspace:*",
     "yaml": "catalog:"
   },
   "devDependencies": {

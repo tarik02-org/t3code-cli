@@ -1,5 +1,4 @@
 {
-  ast-grep,
   autoPatchelfHook,
   cacert,
   fetchPnpmDeps,
@@ -20,7 +19,7 @@
 let
   nodejs = nodejs_24;
   pnpm = pnpm_10;
-  version = (builtins.fromJSON (builtins.readFile "${src}/package.json")).version;
+  version = (builtins.fromJSON (builtins.readFile "${src}/packages/cli/package.json")).version;
   sourceWithUpstream = runCommand "t3code-cli-${version}-source" { } ''
     cp --recursive --no-preserve=mode ${src} $out
     chmod --recursive u+w $out
@@ -40,11 +39,10 @@ stdenv.mkDerivation (finalAttrs: {
     inherit (finalAttrs) pname version src;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-bVGaYx2HT/eGGpvPaYoNyNpVaiqmKIAMwq3jHKBFsuE=";
+    hash = "sha256-90oMhqyGsAwlg3C3yKonPmdTGs4UxeXVoBgcn93/rps=";
   };
 
   nativeBuildInputs = [
-    ast-grep
     installShellFiles
     makeWrapper
     nodejs
@@ -56,15 +54,12 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildInputs = lib.optional stdenv.hostPlatform.isLinux libsecret;
 
-  # The npm ast-grep binary is not linked for the build sandbox.
-  env.AST_GREP_BIN = lib.getExe ast-grep;
-
   noAuditTmpdir = true;
   SSL_CERT_FILE = "${cacert}/etc/ssl/certs/ca-bundle.crt";
 
   buildPhase = ''
     runHook preBuild
-    pnpm build
+    pnpm --filter t3code-cli run build
     runHook postBuild
   '';
 
@@ -73,10 +68,10 @@ stdenv.mkDerivation (finalAttrs: {
 
     app="$out/libexec/t3code-cli"
     mkdir -p "$out/bin" "$app/node_modules/@napi-rs"
-    cp -r dist package.json "$app/"
+    cp -r packages/cli/dist packages/cli/package.json "$app/"
     # dist bundles every other dependency; these load at runtime.
-    cp -rL node_modules/undici "$app/node_modules/"
-    cp -rL node_modules/@napi-rs/keyring "$app/node_modules/@napi-rs/"
+    cp -rL packages/cli/node_modules/undici "$app/node_modules/"
+    cp -rL packages/cli/node_modules/@napi-rs/keyring "$app/node_modules/@napi-rs/"
     for binding in node_modules/.pnpm/@napi-rs+keyring-*/node_modules/@napi-rs/keyring-*; do
       cp -rL "$binding" "$app/node_modules/@napi-rs/"
     done

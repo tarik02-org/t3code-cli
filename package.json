@@ -1,141 +1,26 @@
 {
-  "name": "t3code-cli",
-  "version": "0.19.0",
-  "description": "CLI for t3code",
-  "keywords": [
-    "claude",
-    "cli",
-    "codex",
-    "t3code"
-  ],
-  "homepage": "https://github.com/tarik02-org/t3code-tools#readme",
-  "bugs": {
-    "url": "https://github.com/tarik02-org/t3code-tools/issues"
-  },
-  "license": "MIT",
-  "author": "tarik02 <taras.fomin@gmail.com>",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/tarik02-org/t3code-tools.git"
-  },
-  "bin": {
-    "t3cli": "./dist/bin.js"
-  },
-  "files": [
-    "dist",
-    "src"
-  ],
+  "name": "t3code-tools",
+  "private": true,
   "type": "module",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    },
-    "./application": {
-      "types": "./dist/application.d.ts",
-      "import": "./dist/application.js",
-      "default": "./dist/application.js"
-    },
-    "./auth": {
-      "types": "./dist/auth.d.ts",
-      "import": "./dist/auth.js",
-      "default": "./dist/auth.js"
-    },
-    "./cli": {
-      "types": "./dist/cli.d.ts",
-      "import": "./dist/cli.js",
-      "default": "./dist/cli.js"
-    },
-    "./client-runtime/*": {
-      "types": "./dist/client-runtime/*.d.ts",
-      "import": "./dist/client-runtime/*.js",
-      "default": "./dist/client-runtime/*.js"
-    },
-    "./config": {
-      "types": "./dist/config.d.ts",
-      "import": "./dist/config.js",
-      "default": "./dist/config.js"
-    },
-    "./connection": {
-      "types": "./dist/connection.d.ts",
-      "import": "./dist/connection.js",
-      "default": "./dist/connection.js"
-    },
-    "./contracts": {
-      "types": "./dist/contracts.d.ts",
-      "import": "./dist/contracts.js",
-      "default": "./dist/contracts.js"
-    },
-    "./node": {
-      "types": "./dist/node.d.ts",
-      "import": "./dist/node.js",
-      "default": "./dist/node.js"
-    },
-    "./orchestration": {
-      "types": "./dist/orchestration.d.ts",
-      "import": "./dist/orchestration.js",
-      "default": "./dist/orchestration.js"
-    },
-    "./rpc": {
-      "types": "./dist/rpc.d.ts",
-      "import": "./dist/rpc.js",
-      "default": "./dist/rpc.js"
-    },
-    "./runtime": {
-      "types": "./dist/runtime.d.ts",
-      "import": "./dist/runtime.js",
-      "default": "./dist/runtime.js"
-    },
-    "./shared/*": {
-      "types": "./dist/shared/*.d.ts",
-      "import": "./dist/shared/*.js",
-      "default": "./dist/shared/*.js"
-    },
-    "./t3tools": {
-      "types": "./dist/t3tools.d.ts",
-      "import": "./dist/t3tools.js",
-      "default": "./dist/t3tools.js"
-    },
-    "./package.json": "./package.json"
-  },
   "scripts": {
-    "build": "node scripts/pack.ts",
-    "check": "vp check",
+    "build": "pnpm --filter @tarik02/t3code-client --filter t3code-cli run build",
+    "build:sea": "node packages/ci/src/main.ts sea build",
+    "changeset": "changeset",
     "format": "vp fmt",
     "format:check": "vp fmt --check",
     "lint": "vp lint",
     "lint:fix": "vp lint --fix",
-    "prepack": "pnpm build",
-    "test": "vp test run",
-    "changeset": "changeset",
-    "release:version": "changeset version && pnpm format",
-    "release:check": "pnpm check && pnpm typecheck && pnpm pack --dry-run",
     "release:publish": "changeset publish",
+    "release:version": "changeset version && pnpm format",
     "sync-upstream": "node scripts/sync-upstream.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/ci",
-    "build:sea": "node packages/ci/src/main.ts sea build"
-  },
-  "dependencies": {
-    "@effect/platform-node": "^4.2.0",
-    "@napi-rs/keyring": "catalog:",
-    "effect": "^4.2.0",
-    "marked": "catalog:",
-    "marked-terminal": "catalog:",
-    "string-width": "catalog:",
-    "undici": "catalog:",
-    "wrap-ansi": "catalog:"
+    "test": "pnpm --filter t3code-cli --filter @tarik02/t3code-client --filter @t3code-tools/ci run test",
+    "typecheck": "tsc --noEmit && pnpm --filter t3code-cli --filter @tarik02/t3code-client --filter @t3code-tools/ci run typecheck"
   },
   "devDependencies": {
-    "@ast-grep/cli": "catalog:",
     "@changesets/cli": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@t3tools/client-runtime": "link:upstream-t3code/packages/client-runtime",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "link:upstream-t3code/packages/shared",
-    "@total-typescript/shoehorn": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:",
     "yaml": "catalog:"

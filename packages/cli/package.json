@@ -1,0 +1,56 @@
+{
+  "name": "t3code-cli",
+  "version": "0.19.0",
+  "description": "CLI for t3code",
+  "keywords": [
+    "claude",
+    "cli",
+    "codex",
+    "t3code"
+  ],
+  "homepage": "https://github.com/tarik02-org/t3code-tools#readme",
+  "bugs": {
+    "url": "https://github.com/tarik02-org/t3code-tools/issues"
+  },
+  "license": "MIT",
+  "author": "tarik02 <taras.fomin@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tarik02-org/t3code-tools.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "t3cli": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "prepack": "pnpm build",
+    "test": "vp test run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "catalog:",
+    "undici": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@tarik02/t3code-client": "workspace:*",
+    "@total-typescript/shoehorn": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "marked": "catalog:",
+    "marked-terminal": "catalog:",
+    "string-width": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:",
+    "wrap-ansi": "catalog:"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  }
+}
