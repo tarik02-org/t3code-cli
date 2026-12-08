@@ -3,7 +3,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
-import type { Release } from "../src/GitHub.ts";
+import * as GitHub from "../src/GitHub.ts";
+import type { PackageVersion, Release } from "../src/GitHub.ts";
+import * as Registry from "../src/Registry.ts";
 import * as Nightly from "../src/Nightly.ts";
 
 const now = DateTime.makeUnsafe("2026-12-08T09:05:07.123Z");
@@ -66,4 +68,57 @@ describe("staleReleases", () => {
       [1],
     );
   });
+});
+
+const image = (id: number, tags: ReadonlyArray<string>): PackageVersion => ({
+  id,
+  name: `sha256:${id}`,
+  created_at: DateTime.makeUnsafe(Date.UTC(2026, 11, 8, id)),
+  metadata: { container: { tags } },
+});
+
+const unused = () => Effect.die("not used by pruneImages");
+
+describe("pruneImages", () => {
+  it.effect("deletes stale indexes and the children no kept index lists", () =>
+    Effect.gen(function* () {
+      const deleted: Array<number> = [];
+      const github = GitHub.GitHub.of({
+        repository: { owner: "acme", name: "tools" },
+        packageVersions: () =>
+          Effect.succeed([
+            image(20, ["nightly", "nightly-new"]),
+            image(10, ["nightly-old"]),
+            image(1, []),
+            image(2, []),
+          ]),
+        deletePackageVersion: (_name, id) => Effect.sync(() => void deleted.push(id)),
+        releaseByTag: unused,
+        releases: unused(),
+        createRelease: unused,
+        updateRelease: unused,
+        deleteRelease: unused,
+        uploadAsset: unused,
+        deleteAsset: unused,
+        setTag: unused,
+        deleteTag: unused,
+      });
+      // The old nightly lists sha256:1 and sha256:2; the new one, unchanged, shares sha256:2.
+      const registry = Registry.Registry.of({
+        childDigests: (_image, digest) =>
+          Effect.succeed(
+            digest === "sha256:10"
+              ? ["sha256:1", "sha256:2"]
+              : digest === "sha256:20"
+                ? ["sha256:2"]
+                : [],
+          ),
+      });
+      yield* Nightly.pruneImages(1).pipe(
+        Effect.provideService(GitHub.GitHub, github),
+        Effect.provideService(Registry.Registry, registry),
+      );
+      assert.deepStrictEqual(deleted, [10, 1]);
+    }),
+  );
 });

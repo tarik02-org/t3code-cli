@@ -120,12 +120,24 @@ export const pruneImages = Effect.fn("Nightly.pruneImages")(function* (keep: num
   const packageName = Repository.gatewayPackage(github.repository);
   const image = `${github.repository.owner}/${packageName}`.toLowerCase();
   const versions = yield* github.packageVersions(packageName);
-  for (const version of ImageVersions.staleNightlies(versions, keep)) {
+  const stale = ImageVersions.staleNightlies(versions, keep);
+  // An unchanged image builds the same platform manifests, so a kept index (a newer nightly, a
+  // release, a preview) can list a child of a stale one; those children stay.
+  const kept = versions.filter(
+    (version) => version.metadata.container.tags.length > 0 && !stale.includes(version),
+  );
+  const keptChildren = new Set<string>();
+  for (const version of kept) {
+    for (const digest of yield* registry.childDigests(image, version.name)) {
+      keptChildren.add(digest);
+    }
+  }
+  for (const version of stale) {
     // Read before the index goes; its children are found through it.
     const children = ImageVersions.childrenOf(
       versions,
       yield* registry.childDigests(image, version.name),
-    );
+    ).filter((child) => !keptChildren.has(child.name));
     yield* Console.log(
       `deleting ${packageName}@${version.name} (${version.metadata.container.tags.join(", ")})`,
     );
