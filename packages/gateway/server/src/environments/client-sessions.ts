@@ -14,14 +14,14 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as HttpClient from "effect/http/HttpClient";
-import * as Socket from "effect/socket/Socket";
-import { makeT3CodeClient } from "@tarik02/t3code-client/connection";
+import { EnvironmentRegistry } from "@tarik02/t3code-client/connection";
 import {
   type AuthAccessStreamEvent,
   type AuthClientSession,
   WS_METHODS,
 } from "@tarik02/t3code-client/contracts";
+import * as NodeHost from "@tarik02/t3code-client/node";
+import { subscribe as subscribeEnvironment } from "@tarik02/t3code-client/rpc";
 
 import { EnvironmentClientSessionRepository } from "../db/environment-client-session-repository.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
@@ -72,8 +72,6 @@ export const make = Effect.gen(function* () {
   const environments = yield* EnvironmentRepository;
   const cache = yield* EnvironmentClientSessionRepository;
   const adminTokens = yield* AdminTokenRotation;
-  const httpClient = yield* HttpClient.HttpClient;
-  const webSocketConstructor = yield* Socket.WebSocketConstructor;
   const watchers = yield* FiberMap.make<string>();
   const watchedEndpoints = new Map<string, string>();
   const lastFailures = new Map<string, string>();
@@ -86,10 +84,17 @@ export const make = Effect.gen(function* () {
         return yield* new EnvironmentFailure({ message: "Admin bearer token is required" });
       }
 
-      const t3 = yield* makeT3CodeClient(
-        Effect.succeed({ origin: { url: row.endpoint }, auth: { token: adminToken } }),
+      // A client runtime of its own for each attempt: its registry keys an environment by the id
+      // its server reports and keeps the credential it was saved with, while a gateway row is keyed
+      // by its own id and each attempt brings a freshly checked admin token.
+      const context = yield* Layer.build(
+        NodeHost.layer({ clientMetadata: { label: "T3 Code Gateway", deviceType: "bot" } }),
       );
-      const ws = yield* t3.rpc.getClient;
+      const environmentId = yield* NodeHost.registerBearerEnvironment({
+        httpBaseUrl: row.endpoint,
+        token: adminToken,
+      }).pipe(Effect.provideContext(context));
+      const registry = Context.get(context, EnvironmentRegistry.EnvironmentRegistry);
       const sessions = new Map<string, EnvironmentClientSession>();
 
       const save = Effect.gen(function* () {
@@ -121,12 +126,29 @@ export const make = Effect.gen(function* () {
         }
       };
 
-      yield* ws[WS_METHODS.subscribeAuthAccess]({}).pipe(Stream.runForEach(apply));
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-      Effect.provideService(Socket.WebSocketConstructor, webSocketConstructor),
-    );
+      // The supervisor reconnects and resubscribes on its own. A server that refuses the token
+      // blocks the environment for good, so that ends this attempt and the next one starts with a
+      // fresh token.
+      const blocked = registry.stateChanges(environmentId).pipe(
+        Stream.filter((state) => state.phase === "blocked"),
+        Stream.runHead,
+        Effect.flatMap((state) =>
+          Effect.fail(
+            new EnvironmentFailure({
+              message:
+                Option.getOrUndefined(state)?.lastFailure?.message ??
+                "The environment refused the connection",
+            }),
+          ),
+        ),
+      );
+      yield* Effect.raceFirst(
+        registry
+          .runStream(environmentId, subscribeEnvironment(WS_METHODS.subscribeAuthAccess, {}))
+          .pipe(Stream.provideContext(context), Stream.runForEach(apply)),
+        blocked,
+      );
+    }).pipe(Effect.scoped);
 
   // Runs until the environment is removed, disabled, or moved; a dropped stream reconnects
   // with a freshly checked admin token.

@@ -5,12 +5,12 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
 } from "@tarik02/t3code-client/contracts";
-import { derivePendingThreadRequests } from "@tarik02/t3code-client/state";
+import { derivePendingThreadRequests } from "@tarik02/t3code-client/state/thread-requests";
 
 import type { T3ApplicationService } from "../application/service.ts";
 import type { T3CliEnvShape } from "../config/env/env.ts";
-import { ThreadSessionError } from "@tarik02/t3code-client/domain";
-import { isRunTerminal, runForUserMessage, threadLastError } from "@tarik02/t3code-client/domain";
+import { ThreadSessionError } from "../domain/index.ts";
+import { isRunTerminal, runForUserMessage, threadLastError } from "../domain/index.ts";
 import { AskThreadArchivedError, AskThreadPendingRequestError } from "./error.ts";
 import { isInteractiveHumanTerminal } from "./format/output.ts";
 import { T3Output } from "./output/service.ts";

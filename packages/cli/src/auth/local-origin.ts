@@ -4,7 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { normalizeHttpBaseUrl } from "@tarik02/t3code-client/url";
+import { normalizeHttpBaseUrl } from "../config/url/index.ts";
 import { loadT3CliEnv } from "../config/env/env.ts";
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { AuthLocalError } from "./error.ts";

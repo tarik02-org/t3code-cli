@@ -1,5 +1,5 @@
-import type { AuthSessionRole } from "@tarik02/t3code-client/auth";
-import type { AuthSessionState } from "@tarik02/t3code-client/auth";
+import type { AuthSessionRole } from "./remote/index.ts";
+import type { AuthSessionState } from "./remote/index.ts";
 
 export type AuthConfigInput = {
   readonly name: string;
@@ -84,9 +84,4 @@ export type AuthUnpairResult = {
   readonly removed: true;
 };
 
-export type {
-  AuthPairInput,
-  AuthSessionRole,
-  PairingUrl,
-  PairResult,
-} from "@tarik02/t3code-client/auth";
+export type { AuthPairInput, AuthSessionRole, PairingUrl, PairResult } from "./remote/index.ts";

@@ -12,7 +12,7 @@ import type {
 } from "../../application/threads.ts";
 import type { WaitEvent } from "../../application/service.ts";
 import type { QueuedRun } from "../../application/thread-queue.ts";
-import { latestAssistantMessage, threadStatus } from "@tarik02/t3code-client/domain";
+import { latestAssistantMessage, threadStatus } from "../../domain/index.ts";
 import { formatChatTranscript, formatRecord, formatTable } from "./human.ts";
 
 export function formatThreadShowHuman(thread: ThreadShow) {

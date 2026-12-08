@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
-import type { DomainError } from "@tarik02/t3code-client/domain";
-import type { OrchestrationError } from "@tarik02/t3code-client/orchestration";
+import type { DomainError } from "../domain/index.ts";
+import type { OrchestrationError } from "../server/error.ts";
 
 export class QueuedRunError extends Schema.TaggedError<QueuedRunError>()("QueuedRunError", {
   message: Schema.String,

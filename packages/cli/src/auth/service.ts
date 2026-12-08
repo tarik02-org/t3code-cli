@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
-import type { AuthWebSocketTicketResult } from "@tarik02/t3code-client/auth";
+import type { AuthWebSocketTicketResult } from "./remote/index.ts";
 import type { AuthError } from "./error.ts";
 import type {
   AuthConfigInput,

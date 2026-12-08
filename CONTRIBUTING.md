@@ -24,9 +24,9 @@ Requires Node.js 26 (`.node-version`) and pnpm 10.
 ## dependencies
 
 Versions live in the `catalog` of `pnpm-workspace.yaml`; manifests say `"catalog:"`, and publishing
-writes the real versions. The exceptions are `effect` and `@effect/platform-node` in `packages/client`, kept
-as `^` ranges so hosts that use it share one Effect. `pnpm sync-upstream` keeps
-them and the upstream-synced catalog entries in step with T3 Code.
+writes the real versions. The exception is `effect` in `packages/client`, kept
+as a `^` range so hosts that use it share one Effect. `pnpm sync-upstream` keeps
+it and the upstream-synced catalog entries in step with T3 Code.
 
 ## checks
 
