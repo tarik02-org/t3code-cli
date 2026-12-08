@@ -33,12 +33,19 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      # Full history, as release.yml has: changesets reads it to find the changesets' commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          filter: tree:0
 
+      # changesets' own `git fetch` would otherwise recurse into upstream's nested submodules,
+      # whose pinned commits the shallow submodule clone cannot fetch.
       - name: checkout upstream submodule
-        run: git submodule update --init --depth=1 upstream-t3code
+        run: |
+          git config fetch.recurseSubmodules false
+          git submodule update --init --depth=1 upstream-t3code
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
