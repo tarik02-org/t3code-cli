@@ -17,6 +17,12 @@ manages configuration, credentials, and access.
 
 ![Edit environment dialog](docs/screenshots/edit-environment.png)
 
+### Linked environments
+
+![Tags of an environment](docs/screenshots/environment-tags.png)
+
+![Environments linked to Workstation](docs/screenshots/linked-environments.png)
+
 ### T3 Code Web
 
 ![Add an environment to T3 Code Web](docs/screenshots/web-enrollment.png)
