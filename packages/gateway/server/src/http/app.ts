@@ -45,6 +45,7 @@ import {
   layer as environmentPeerLinksLayer,
 } from "../environments/peer-links.ts";
 import { layer as environmentPeerLinkRepositoryLayer } from "../db/environment-peer-link-repository.ts";
+import { layer as environmentTagRepositoryLayer } from "../db/environment-tag-repository.ts";
 import {
   layer as mcpUpstreamCredentialsLayer,
   McpUpstreamCredentials,
@@ -136,7 +137,11 @@ const environmentPeerLinksLiveLayer = environmentPeerLinksLayer.pipe(
       Layer.provide(NodeSocket.layerWebSocketConstructor),
     ),
   ),
-  Layer.provide(environmentPeerLinkRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(
+    Layer.mergeAll(environmentPeerLinkRepositoryLayer, environmentTagRepositoryLayer).pipe(
+      Layer.provide(databaseLiveLayer),
+    ),
+  ),
   Layer.provide(environmentRepositoryLiveLayer),
   Layer.provide(foundationLayer),
 );

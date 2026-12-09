@@ -1,5 +1,6 @@
 import type {
   EnvironmentPeerLink,
+  EnvironmentPeerLinkSetting,
   EnvironmentRecord,
   McpAccess,
 } from "@t3code-gateway/contracts/schemas";
@@ -13,12 +14,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog.tsx";
+import { Badge } from "../../components/ui/badge.tsx";
+import { Button } from "../../components/ui/button.tsx";
 import { Skeleton } from "../../components/ui/skeleton.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 import { toastManager } from "../../components/ui/toast.tsx";
 import { listEnvironmentPeerLinks, setEnvironmentPeerLink } from "../../lib/gateway-api.ts";
 import { cn } from "../../lib/utils.ts";
-import { MCP_ACCESS_OPTIONS } from "../mcp/mcp-access.ts";
+import { MCP_ACCESS_OPTIONS, mcpAccessTitle } from "../mcp/mcp-access.ts";
 import { useLinksDialogStore } from "./links-dialog-store.ts";
 import { environmentPeerLinksQueryKey, IS_BROWSER } from "./query-keys.ts";
 
@@ -57,7 +60,7 @@ export function LinksDialog({
   const mutation = useMutation({
     mutationFn: (input: {
       readonly targetEnvironmentId: string;
-      readonly access: McpAccess | null;
+      readonly setting: EnvironmentPeerLinkSetting;
     }) => {
       if (source === null) {
         throw new Error("Environment is not selected");
@@ -95,8 +98,9 @@ export function LinksDialog({
           <DialogTitle>Linked environments</DialogTitle>
           <DialogDescription>
             {source?.label ?? "This environment"} links the environments turned on here at their
-            public URLs, so it can read and follow their threads. The gateway renews each link
-            before it expires and removes it when turned off.
+            public URLs, so it can read and follow their threads. Environments that share a tag are
+            linked at the tag's access unless a link is set by hand here. The gateway renews each
+            link before it expires and removes it when turned off.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -130,8 +134,8 @@ export function LinksDialog({
                         mutation.isPending &&
                         mutation.variables.targetEnvironmentId === target.environmentId
                       }
-                      onChange={(access) =>
-                        mutation.mutate({ targetEnvironmentId: target.environmentId, access })
+                      onChange={(setting) =>
+                        mutation.mutate({ targetEnvironmentId: target.environmentId, setting })
                       }
                     />
                   ))}
@@ -154,21 +158,37 @@ function LinkRow({
   target: EnvironmentRecord;
   link: EnvironmentPeerLink | undefined;
   pending: boolean;
-  onChange: (access: McpAccess | null) => void;
+  onChange: (setting: EnvironmentPeerLinkSetting) => void;
 }>) {
   const status = linkStatus(source, target, link);
+  const access = link?.access ?? null;
+  const tagAccess = link?.tagAccess ?? null;
+  const manual = link?.manual === true;
+  // Whichever way matches what tags derive hands the pair back to them, so tags keep deciding it.
+  const toggle = (checked: boolean) => {
+    if (checked) {
+      onChange(
+        tagAccess === null ? { _tag: "Manual", access: DEFAULT_LINK_ACCESS } : { _tag: "FromTags" },
+      );
+      return;
+    }
+    onChange(tagAccess === null ? { _tag: "FromTags" } : { _tag: "Manual", access: null });
+  };
 
   return (
     <div className="border-t border-border/60 px-4 py-3 first:border-t-0 sm:px-5">
       <div className="flex items-center gap-3">
         <Switch
           aria-label={`Link ${target.label}`}
-          checked={link !== undefined}
+          checked={access !== null}
           disabled={pending}
-          onCheckedChange={(checked) => onChange(checked ? DEFAULT_LINK_ACCESS : null)}
+          onCheckedChange={toggle}
         />
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-medium text-foreground">{target.label}</h3>
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-sm font-medium text-foreground">{target.label}</h3>
+            <PairOrigin link={link} />
+          </div>
           <p
             className={cn(
               "truncate text-xs",
@@ -179,18 +199,40 @@ function LinkRow({
             {status.text}
           </p>
         </div>
-        {link === undefined ? null : (
+        {manual && link.tags.length > 0 ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={pending}
+            title={`Link at what the shared tags give: ${tagAccess === null ? "" : mcpAccessTitle(tagAccess)}`}
+            onClick={() => onChange({ _tag: "FromTags" })}
+          >
+            Use tags
+          </Button>
+        ) : null}
+        {link !== undefined && !manual ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={pending}
+            title="Keep this link as it is whatever the tags become"
+            onClick={() => onChange({ _tag: "Manual", access })}
+          >
+            Set by hand
+          </Button>
+        ) : null}
+        {access === null ? null : (
           <select
             aria-label={`Access to ${target.label}`}
             className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-6"
             disabled={pending}
-            value={link.access}
+            value={access}
             onChange={(event) => {
               const option = MCP_ACCESS_OPTIONS.find(
                 (candidate) => candidate.access === event.target.value,
               );
               if (option !== undefined) {
-                onChange(option.access);
+                onChange({ _tag: "Manual", access: option.access });
               }
             }}
           >
@@ -206,12 +248,38 @@ function LinkRow({
   );
 }
 
+/** Whether tags derive the pair, and which, or it is set by hand. */
+function PairOrigin({ link }: Readonly<{ link: EnvironmentPeerLink | undefined }>) {
+  if (link === undefined) {
+    return null;
+  }
+  if (link.manual) {
+    return (
+      <Badge
+        variant="secondary"
+        title={
+          link.tags.length === 0
+            ? "Set by hand"
+            : `Set by hand; tags ${link.tags.join(", ")} would give ${link.tagAccess === null ? "" : mcpAccessTitle(link.tagAccess)}`
+        }
+      >
+        Set by hand
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" title="Linked because both environments carry these tags">
+      Tags: {link.tags.join(", ")}
+    </Badge>
+  );
+}
+
 function linkStatus(
   source: EnvironmentRecord,
   target: EnvironmentRecord,
   link: EnvironmentPeerLink | undefined,
 ): { readonly text: string; readonly tone: "muted" | "error" } {
-  if (link === undefined) {
+  if (link === undefined || link.access === null) {
     return { text: "Not linked", tone: "muted" };
   }
   if (!source.enabled || !target.enabled) {

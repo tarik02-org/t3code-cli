@@ -10,6 +10,7 @@ import {
   getCurrentUser,
   getGatewayStatus,
   listEnvironments,
+  listEnvironmentTags,
   listMcpUpstreamCredentials,
 } from "../../lib/gateway-api.ts";
 import { MCP_UPSTREAM_QUERY_KEY } from "../mcp/query-keys.ts";
@@ -24,6 +25,7 @@ import { PairingDialog } from "./pairing-dialog.tsx";
 import { usePairingDialogStore } from "./pairing-dialog-store.ts";
 import {
   CURRENT_USER_QUERY_KEY,
+  ENVIRONMENT_TAGS_QUERY_KEY,
   ENVIRONMENTS_QUERY_KEY,
   GATEWAY_STATUS_QUERY_KEY,
   IS_BROWSER,
@@ -52,6 +54,12 @@ export function EnvironmentPage() {
     queryFn: listEnvironments,
     enabled: IS_BROWSER && currentUserQuery.data != null,
     refetchInterval: 60_000,
+  });
+
+  const tagsQuery = useQuery({
+    queryKey: ENVIRONMENT_TAGS_QUERY_KEY,
+    queryFn: listEnvironmentTags,
+    enabled: IS_BROWSER && currentUserQuery.data != null,
   });
 
   const mcpCredentialsQuery = useQuery({
@@ -125,6 +133,7 @@ export function EnvironmentPage() {
           onSessions={openSessionsDialog}
           onPair={openPairingDialog}
           showWebColumn={gatewayStatusQuery.data?.t3codeWeb.available === true}
+          tags={tagsQuery.data ?? []}
         />
       )}
 

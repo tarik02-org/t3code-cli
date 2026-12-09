@@ -1,5 +1,6 @@
 import type {
   EnvironmentRecord,
+  EnvironmentTag,
   McpUpstreamCredentialStatus,
 } from "@t3code-gateway/contracts/schemas";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ import {
 import { cn } from "../../lib/utils.ts";
 import { mcpAccessTitle } from "../mcp/mcp-access.ts";
 import { MCP_UPSTREAM_QUERY_KEY } from "../mcp/query-keys.ts";
+import { EnvironmentTagsCell } from "./environment-tags.tsx";
 import { ENVIRONMENTS_QUERY_KEY } from "./query-keys.ts";
 import { useT3CodeCatalogPopoverStore } from "./t3code-catalog-popover-store.ts";
 import { useT3CodeCatalogStore } from "./t3code-catalog-store.ts";
@@ -36,6 +38,7 @@ export function EnvironmentTable({
   onPair,
   onSessions,
   showWebColumn,
+  tags,
 }: Readonly<{
   environments: ReadonlyArray<EnvironmentRecord>;
   mcpCredentials: ReadonlyArray<McpUpstreamCredentialStatus>;
@@ -44,6 +47,7 @@ export function EnvironmentTable({
   onPair: (environment: EnvironmentRecord) => void;
   onSessions: (environment: EnvironmentRecord) => void;
   showWebColumn: boolean;
+  tags: ReadonlyArray<EnvironmentTag>;
 }>) {
   if (environments.length === 0) {
     return (
@@ -58,7 +62,7 @@ export function EnvironmentTable({
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1096px]" : "min-w-[1032px]",
+          showWebColumn ? "min-w-[1256px]" : "min-w-[1192px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -67,6 +71,7 @@ export function EnvironmentTable({
             <th className="px-4 py-3 font-medium">Label</th>
             <th className="px-4 py-3 font-medium">Slug</th>
             <th className="px-4 py-3 font-medium">Public URL</th>
+            <th className="px-4 py-3 font-medium">Tags</th>
             <th className="px-2 py-3 text-center font-medium">Admin token</th>
             <th className="px-2 py-3 text-center font-medium">MCP</th>
             <th className="px-2 py-3 text-center font-medium">Enabled</th>
@@ -99,6 +104,9 @@ export function EnvironmentTable({
                     value={environment.publicUrl}
                   />
                 </div>
+              </td>
+              <td className="px-4 py-2">
+                <EnvironmentTagsCell environment={environment} tags={tags} />
               </td>
               <td className="px-2 py-3 text-center">
                 <AdminTokenStatusBadge environment={environment} />
@@ -392,7 +400,7 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1096px]" : "min-w-[1032px]",
+          showWebColumn ? "min-w-[1256px]" : "min-w-[1192px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -401,6 +409,7 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
             <th className="px-4 py-3 font-medium">Label</th>
             <th className="px-4 py-3 font-medium">Slug</th>
             <th className="px-4 py-3 font-medium">Public URL</th>
+            <th className="px-4 py-3 font-medium">Tags</th>
             <th className="px-2 py-3 text-center font-medium">Admin token</th>
             <th className="px-2 py-3 text-center font-medium">MCP</th>
             <th className="px-2 py-3 text-center font-medium">Enabled</th>
@@ -419,6 +428,9 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
               </td>
               <td className="px-4 py-3">
                 <Skeleton className="h-4 w-64 max-w-full rounded-full" />
+              </td>
+              <td className="px-4 py-3">
+                <Skeleton className="h-5 w-20 rounded-full" />
               </td>
               <td className="px-2 py-3">
                 <Skeleton className="mx-auto h-5 w-20 rounded-full" />
@@ -457,6 +469,7 @@ function EnvironmentTableColumns({ showWebColumn }: Readonly<{ showWebColumn: bo
       <col className="w-[12%]" />
       <col className="w-[12%]" />
       <col />
+      <col className="w-40" />
       <col className="w-30" />
       <col className="w-26" />
       <col className="w-18" />

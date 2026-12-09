@@ -10,6 +10,7 @@ import type {
   EnvironmentPairingLink,
   EnvironmentPeerLink,
   EnvironmentRecord,
+  EnvironmentTag,
   GatewayStatus,
   InstallT3CodeWebReleaseRequest,
   LoginRequest,
@@ -22,6 +23,8 @@ import type {
   McpUpstreamCredentialStatus,
   RevokeEnvironmentClientResponse,
   SetEnvironmentPeerLinkRequest,
+  SetEnvironmentTagAccessRequest,
+  SetEnvironmentTagsRequest,
   T3CodeCatalogEntryRequest,
   T3CodeCatalogEntryResponse,
   T3CodeWebRelease,
@@ -190,6 +193,22 @@ export async function setEnvironmentPeerLink(
   payload: SetEnvironmentPeerLinkRequest,
 ): Promise<ReadonlyArray<EnvironmentPeerLink>> {
   return runGatewayRpc((client) => client["gateway.environments.peerLinks.set"](payload));
+}
+
+export async function listEnvironmentTags(): Promise<ReadonlyArray<EnvironmentTag>> {
+  return runGatewayRpc((client) => client["gateway.environments.tags.list"](undefined));
+}
+
+export async function setEnvironmentTags(
+  payload: SetEnvironmentTagsRequest,
+): Promise<ReadonlyArray<EnvironmentTag>> {
+  return runGatewayRpc((client) => client["gateway.environments.tags.set"](payload));
+}
+
+export async function setEnvironmentTagAccess(
+  payload: SetEnvironmentTagAccessRequest,
+): Promise<ReadonlyArray<EnvironmentTag>> {
+  return runGatewayRpc((client) => client["gateway.environments.tags.setAccess"](payload));
 }
 
 export async function createEnvironmentPairingLink(

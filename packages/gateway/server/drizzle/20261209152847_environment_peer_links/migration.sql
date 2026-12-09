@@ -1,7 +1,7 @@
 CREATE TABLE `environment_peer_link_pairs` (
 	`source_environment_id` text NOT NULL,
 	`target_environment_id` text NOT NULL,
-	`access` text NOT NULL,
+	`access` text,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	CONSTRAINT `environment_peer_link_pairs_pk` PRIMARY KEY(`source_environment_id`, `target_environment_id`),
