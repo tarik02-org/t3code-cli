@@ -20,8 +20,8 @@ import type {
   McpGrant,
   McpUpstreamCredentialStatus,
   RevokeEnvironmentClientResponse,
-  T3CodeCatalogEntryRequest,
-  T3CodeCatalogEntryResponse,
+  T3CodePairingRequest,
+  T3CodePairingResponse,
   T3CodeWebRelease,
   TraefikConfigResponse,
   UpdateT3CodeWebSettingsRequest,
@@ -185,12 +185,12 @@ export async function createEnvironmentPairingLink(
   );
 }
 
-export async function createT3CodeCatalogEntry(
+export async function createT3CodePairing(
   environmentId: string,
-  payload: T3CodeCatalogEntryRequest,
-): Promise<T3CodeCatalogEntryResponse> {
+  payload: T3CodePairingRequest,
+): Promise<T3CodePairingResponse> {
   return runGatewayRpc((client) =>
-    client["gateway.environments.t3codeCatalogEntry"]({ environmentId, input: payload }),
+    client["gateway.environments.t3codePairing"]({ environmentId, input: payload }),
   );
 }
 

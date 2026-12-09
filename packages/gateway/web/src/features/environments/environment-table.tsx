@@ -17,7 +17,7 @@ import { Switch } from "../../components/ui/switch.tsx";
 import { toastManager } from "../../components/ui/toast.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip.tsx";
 import {
-  createT3CodeCatalogEntry,
+  createT3CodePairing,
   deleteEnvironment,
   updateEnvironment,
 } from "../../lib/gateway-api.ts";
@@ -25,6 +25,7 @@ import { cn } from "../../lib/utils.ts";
 import { mcpAccessTitle } from "../mcp/mcp-access.ts";
 import { MCP_UPSTREAM_QUERY_KEY } from "../mcp/query-keys.ts";
 import { ENVIRONMENTS_QUERY_KEY } from "./query-keys.ts";
+import { t3CodePairingUrl } from "./t3code-catalog.ts";
 import { useT3CodeCatalogPopoverStore } from "./t3code-catalog-popover-store.ts";
 import { useT3CodeCatalogStore } from "./t3code-catalog-store.ts";
 
@@ -56,7 +57,7 @@ export function EnvironmentTable({
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1040px]" : "min-w-[976px]",
+          showWebColumn ? "min-w-[1088px]" : "min-w-[976px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -387,7 +388,7 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1040px]" : "min-w-[976px]",
+          showWebColumn ? "min-w-[1088px]" : "min-w-[976px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -454,7 +455,7 @@ function EnvironmentTableColumns({ showWebColumn }: Readonly<{ showWebColumn: bo
       <col className="w-30" />
       <col className="w-26" />
       <col className="w-18" />
-      {showWebColumn ? <col className="w-16" /> : null}
+      {showWebColumn ? <col className="w-28" /> : null}
       <col className="w-[17.5rem]" />
     </colgroup>
   );
@@ -465,10 +466,9 @@ function T3CodeCatalogSwitch({
 }: Readonly<{
   environment: EnvironmentRecord;
 }>) {
-  const installedEnvironmentIds = useT3CodeCatalogStore((state) => state.installedEnvironmentIds);
+  const installs = useT3CodeCatalogStore((state) => state.installs);
   const clientLabel = useT3CodeCatalogStore((state) => state.clientLabel);
   const rememberClientLabel = useT3CodeCatalogStore((state) => state.rememberClientLabel);
-  const installEntry = useT3CodeCatalogStore((state) => state.installEntry);
   const removeEnvironment = useT3CodeCatalogStore((state) => state.removeEnvironment);
   const openEnvironmentId = useT3CodeCatalogPopoverStore((state) => state.openEnvironmentId);
   const editingClientLabel = useT3CodeCatalogPopoverStore((state) => state.editingClientLabel);
@@ -481,20 +481,14 @@ function T3CodeCatalogSwitch({
   );
   const setClientLabelInput = useT3CodeCatalogPopoverStore((state) => state.setClientLabelInput);
   const open = openEnvironmentId === environment.environmentId;
-  const installed = installedEnvironmentIds.has(environment.environmentId);
+  const installKind = installs.get(environment.environmentId);
+  // T3 Code pairs on its own page, so its DPoP key, which never leaves it, holds the session.
   const installMutation = useMutation({
     mutationFn: async (nextClientLabel: string) => {
-      const entry = await createT3CodeCatalogEntry(environment.environmentId, {
+      const pairing = await createT3CodePairing(environment.environmentId, {
         clientLabel: nextClientLabel,
       });
-      await installEntry(entry);
-    },
-    onSuccess: () => {
-      toastManager.add({
-        type: "success",
-        title: "Added to web",
-        description: environment.label,
-      });
+      window.location.assign(t3CodePairingUrl(window.location.origin, pairing));
     },
     onError: (cause) => {
       toastManager.add({
@@ -505,7 +499,7 @@ function T3CodeCatalogSwitch({
     },
   });
   const removeMutation = useMutation({
-    mutationFn: () => removeEnvironment(environment.environmentId),
+    mutationFn: () => removeEnvironment(environment),
     onSuccess: () => {
       toastManager.add({
         type: "success",
@@ -523,18 +517,51 @@ function T3CodeCatalogSwitch({
   });
   const isPending = installMutation.isPending || removeMutation.isPending;
 
-  if (installed) {
+  if (installKind !== undefined) {
     return (
-      <Switch
-        aria-label={`Remove ${environment.label} from web`}
-        checked
-        disabled={isPending}
-        onCheckedChange={(checked) => {
-          if (!checked) {
-            removeMutation.mutate();
-          }
-        }}
-      />
+      <div className="flex items-center justify-center gap-2">
+        <Switch
+          aria-label={`Remove ${environment.label} from web`}
+          checked
+          disabled={isPending}
+          onCheckedChange={(checked) => {
+            if (!checked) {
+              removeMutation.mutate();
+            }
+          }}
+        />
+        {installKind === "renewable" ? (
+          <Tooltip>
+            <TooltipTrigger render={<Badge render={<span />} variant="secondary" />}>
+              Renews
+            </TooltipTrigger>
+            <TooltipContent>T3 Code renews this session itself.</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Badge
+                  render={
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => installMutation.mutate(clientLabel ?? "")}
+                    />
+                  }
+                  variant="destructive"
+                />
+              }
+            >
+              Expires
+            </TooltipTrigger>
+            <TooltipContent>
+              Added with a token T3 Code cannot renew, so the environment drops out when it expires.
+              Click to pair again with a session T3 Code renews.
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
     );
   }
 

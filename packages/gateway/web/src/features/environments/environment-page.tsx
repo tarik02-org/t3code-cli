@@ -74,11 +74,17 @@ export function EnvironmentPage() {
     if (
       currentUserQuery.data !== null &&
       currentUserQuery.data !== undefined &&
-      gatewayStatusQuery.data?.t3codeWeb.available === true
+      gatewayStatusQuery.data?.t3codeWeb.available === true &&
+      environmentsQuery.data !== undefined
     ) {
-      void loadT3CodeCatalog();
+      void loadT3CodeCatalog(environmentsQuery.data);
     }
-  }, [currentUserQuery.data, gatewayStatusQuery.data?.t3codeWeb.available, loadT3CodeCatalog]);
+  }, [
+    currentUserQuery.data,
+    environmentsQuery.data,
+    gatewayStatusQuery.data?.t3codeWeb.available,
+    loadT3CodeCatalog,
+  ]);
 
   if (
     !IS_BROWSER ||

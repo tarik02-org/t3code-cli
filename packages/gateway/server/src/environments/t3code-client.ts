@@ -334,27 +334,6 @@ export const createPairingCredential = (
     return credential.credential;
   });
 
-export const createBearerTokenForClient = (
-  client: HttpClient.HttpClient,
-  internalHttpBaseUrl: string,
-  adminBearerToken: string,
-  input: { readonly label: string; readonly scopes: ReadonlyArray<string> },
-) =>
-  Effect.gen(function* () {
-    const credential = yield* createPairingCredential(
-      client,
-      internalHttpBaseUrl,
-      adminBearerToken,
-      input,
-    );
-    return yield* exchangePairingCodeForBearerAccessToken(
-      client,
-      internalHttpBaseUrl,
-      credential,
-      input.scopes,
-    );
-  });
-
 const bearerAuthHeaders = (adminBearerToken: string) => ({
   authorization: `Bearer ${adminBearerToken}`,
 });
