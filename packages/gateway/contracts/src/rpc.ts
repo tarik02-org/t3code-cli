@@ -28,8 +28,8 @@ import {
   EnvironmentRecord,
   GatewayStatus,
   RevokeEnvironmentClientResponse,
-  T3CodeCatalogEntryRequest,
-  T3CodeCatalogEntryResponse,
+  T3CodePairingRequest,
+  T3CodePairingResponse,
   T3CodeWebFailure,
   T3CodeWebRelease,
   UpdateT3CodeWebSettingsRequest,
@@ -65,12 +65,12 @@ export const CreateEnvironmentPairingLinkPayload = Schema.Struct({
 
 export type CreateEnvironmentPairingLinkPayload = typeof CreateEnvironmentPairingLinkPayload.Type;
 
-export const CreateT3CodeCatalogEntryPayload = Schema.Struct({
+export const CreateT3CodePairingPayload = Schema.Struct({
   environmentId: Schema.String,
-  input: T3CodeCatalogEntryRequest,
+  input: T3CodePairingRequest,
 });
 
-export type CreateT3CodeCatalogEntryPayload = typeof CreateT3CodeCatalogEntryPayload.Type;
+export type CreateT3CodePairingPayload = typeof CreateT3CodePairingPayload.Type;
 
 export const RevokeEnvironmentClientPayload = Schema.Struct({
   environmentId: Schema.String,
@@ -190,9 +190,9 @@ export class CreateEnvironmentPairingLink extends Rpc.make("gateway.environments
   error: EnvironmentFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
-export class CreateT3CodeCatalogEntry extends Rpc.make("gateway.environments.t3codeCatalogEntry", {
-  payload: CreateT3CodeCatalogEntryPayload,
-  success: T3CodeCatalogEntryResponse,
+export class CreateT3CodePairing extends Rpc.make("gateway.environments.t3codePairing", {
+  payload: CreateT3CodePairingPayload,
+  success: T3CodePairingResponse,
   error: EnvironmentFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
@@ -265,7 +265,7 @@ export class GatewayRpcs extends RpcGroup.make(
   DeleteEnvironment,
   ListEnvironmentClients,
   CreateEnvironmentPairingLink,
-  CreateT3CodeCatalogEntry,
+  CreateT3CodePairing,
   RevokeEnvironmentClient,
   GetTraefikConfig,
   ListMcpGrants,

@@ -132,47 +132,21 @@ export class AuthFailure extends Schema.TaggedError<AuthFailure>()("AuthFailure"
   message: Schema.String,
 }) {}
 
-export const T3CodeCatalogEntryRequest = Schema.Struct({
+export const T3CodePairingRequest = Schema.Struct({
   clientLabel: Schema.optional(Schema.String),
 });
 
-export type T3CodeCatalogEntryRequest = typeof T3CodeCatalogEntryRequest.Type;
+export type T3CodePairingRequest = typeof T3CodePairingRequest.Type;
 
-export const BearerConnectionTarget = Schema.TaggedStruct("BearerConnectionTarget", {
-  environmentId: Schema.String,
-  label: Schema.String,
-  connectionId: Schema.String,
-});
-
-export type BearerConnectionTarget = typeof BearerConnectionTarget.Type;
-
-export const BearerConnectionProfile = Schema.TaggedStruct("BearerConnectionProfile", {
-  connectionId: Schema.String,
+/** A one-time pairing code T3 Code redeems itself, so it binds the session to its own DPoP key. */
+export const T3CodePairingResponse = Schema.Struct({
   environmentId: Schema.String,
   label: Schema.String,
   httpBaseUrl: Schema.String,
-  wsBaseUrl: Schema.String,
+  pairingCode: Schema.String,
 });
 
-export type BearerConnectionProfile = typeof BearerConnectionProfile.Type;
-
-export const StoredConnectionCredential = Schema.Struct({
-  connectionId: Schema.String,
-  credential: Schema.TaggedStruct("BearerConnectionCredential", {
-    token: Schema.String,
-  }),
-});
-
-export type StoredConnectionCredential = typeof StoredConnectionCredential.Type;
-
-export const T3CodeCatalogEntryResponse = Schema.Struct({
-  schemaVersion: Schema.Literal(1),
-  target: BearerConnectionTarget,
-  profile: BearerConnectionProfile,
-  credential: StoredConnectionCredential,
-});
-
-export type T3CodeCatalogEntryResponse = typeof T3CodeCatalogEntryResponse.Type;
+export type T3CodePairingResponse = typeof T3CodePairingResponse.Type;
 
 /** T3 Code's standard client grant; T3 Code never infers these from broader scopes. */
 export const DEFAULT_BROWSER_TOKEN_SCOPES = [
