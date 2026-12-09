@@ -4,6 +4,7 @@ import { EnvironmentFailure } from "@t3code-gateway/contracts/schemas";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,6 +22,8 @@ import { EnvironmentPeerLinks, layer as peerLinksLayer } from "./peer-links.ts";
 /** A T3 Code environment as the gateway sees it over the wire: whether it answers, and its links. */
 interface FakeEnvironment {
   up: boolean;
+  /** Accepts requests but never answers them. */
+  hangs: boolean;
   readonly links: Map<string, PeerLinkListing>;
 }
 
@@ -52,7 +55,13 @@ const makeWorld = () => {
           return yield* down(source.environmentId);
         }
         const whileUp = <A>(effect: Effect.Effect<A, EnvironmentFailure>) =>
-          Effect.suspend(() => (holder.up ? effect : Effect.fail(down(source.environmentId))));
+          Effect.suspend(() =>
+            holder.hangs
+              ? Effect.never
+              : holder.up
+                ? effect
+                : Effect.fail(down(source.environmentId)),
+          );
         return {
           list: whileUp(
             Effect.gen(function* () {
@@ -101,6 +110,9 @@ const makeWorld = () => {
       }),
     createLinkPairingCode: (target, input) =>
       Effect.suspend(() => {
+        if (environment(target.environmentId).hangs) {
+          return Effect.never;
+        }
         if (!environment(target.environmentId).up) {
           return Effect.fail(down(target.environmentId));
         }
@@ -157,7 +169,7 @@ const addEnvironment = (
   options?: { readonly enabled?: boolean },
 ) =>
   Effect.gen(function* () {
-    world.environments.set(environmentId, { up: true, links: new Map() });
+    world.environments.set(environmentId, { up: true, hangs: false, links: new Map() });
     const timestamp = DateTime.formatIso(yield* DateTime.now);
     yield* (yield* EnvironmentRepository).createEnvironment({
       environmentId,
@@ -474,6 +486,59 @@ describe("environments that are down", () => {
         yield* reconcile;
 
         expect([...world.environment("alpha").links.keys()]).toEqual(["gamma"]);
+      }),
+    ));
+
+  it("fails a target that never answers on its own and still links the others", () =>
+    run((world) =>
+      Effect.gen(function* () {
+        yield* addEnvironment(world, "alpha");
+        yield* addEnvironment(world, "beta");
+        yield* addEnvironment(world, "gamma");
+        world.environment("beta").hangs = true;
+        yield* setPair("alpha", "beta", "read-only");
+        yield* setPair("alpha", "gamma", "read-only");
+
+        const reconciling = yield* Effect.forkChild(reconcile);
+        // Well inside the source's two minutes: only a per-call bound lets the round end now.
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(reconciling);
+
+        expect([...world.environment("alpha").links.keys()]).toEqual(["gamma"]);
+        expect((yield* pairStatus("alpha", "beta"))?.lastFailure).toContain("did not answer");
+      }),
+    ));
+});
+
+describe("removing an environment", () => {
+  it("gives up within its timeout even while a reconciliation holds the lock", () =>
+    run((world) =>
+      Effect.gen(function* () {
+        yield* addEnvironment(world, "alpha");
+        yield* addEnvironment(world, "beta");
+        yield* setPair("alpha", "beta", "read-only");
+        yield* reconcile;
+        world.environment("alpha").hangs = true;
+        yield* TestClock.adjust("24 days");
+
+        const reconciling = yield* Effect.forkChild(reconcile);
+        yield* TestClock.adjust("1 second");
+        let forgotten = false;
+        yield* Effect.forkChild(
+          EnvironmentPeerLinks.use((links) => links.forgetSource("alpha")).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                forgotten = true;
+              }),
+            ),
+          ),
+        );
+        // The reconciliation waits 30 seconds on alpha's listing; removal waits 15 at most.
+        yield* TestClock.adjust("16 seconds");
+
+        expect(forgotten).toBe(true);
+        yield* TestClock.adjust("30 seconds");
+        yield* Fiber.join(reconciling);
       }),
     ));
 });

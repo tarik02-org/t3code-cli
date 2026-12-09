@@ -23,6 +23,7 @@ import {
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import {
+  PEER_LINKS_CALL_TIMEOUT,
   PEER_LINKS_CONCURRENCY,
   PEER_LINKS_FORGET_TIMEOUT,
   PEER_LINKS_RECONCILE_INTERVAL,
@@ -150,6 +151,20 @@ const toPeerLink = (
 
 const pairKey = (source: string, target: string) => `${source}\u0000${target}`;
 
+/** One call to an environment, failing like any other answer when it takes too long. */
+const withinCallTimeout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration: PEER_LINKS_CALL_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new EnvironmentFailure({
+            message: `The environment did not answer within ${PEER_LINKS_CALL_TIMEOUT}`,
+          }),
+        ),
+    }),
+  );
+
 export const make = Effect.gen(function* () {
   const repository = yield* EnvironmentPeerLinkRepository;
   const environments = yield* EnvironmentRepository;
@@ -192,10 +207,14 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const url = publicUrlOf(target);
       const attemptedAt = DateTime.formatIso(yield* DateTime.now);
-      const linked = yield* client
-        .createLinkPairingCode(target, { label: `T3 Code Gateway: ${source.label}`, access })
-        .pipe(
-          Effect.flatMap((pairingCode) =>
+      const linked = yield* withinCallTimeout(
+        client.createLinkPairingCode(target, {
+          label: `T3 Code Gateway: ${source.label}`,
+          access,
+        }),
+      ).pipe(
+        Effect.flatMap((pairingCode) =>
+          withinCallTimeout(
             session.link({
               url,
               pairingCode,
@@ -204,8 +223,9 @@ export const make = Effect.gen(function* () {
               expectedLabel: target.label,
             }),
           ),
-          Effect.result,
-        );
+        ),
+        Effect.result,
+      );
       if (Result.isFailure(linked)) {
         return yield* recordFailure(
           state,
@@ -252,7 +272,7 @@ export const make = Effect.gen(function* () {
 
       const opened = yield* Effect.gen(function* () {
         const session = yield* client.connect(source);
-        const listed = yield* session.list;
+        const listed = yield* withinCallTimeout(session.list);
         return { session, listed };
       }).pipe(Effect.result);
       if (Result.isFailure(opened)) {
@@ -279,7 +299,9 @@ export const make = Effect.gen(function* () {
           yield* repository.deleteState(source.environmentId, state.targetEnvironmentId);
           continue;
         }
-        const unlinked = yield* session.unlink(state.targetEnvironmentId).pipe(Effect.result);
+        const unlinked = yield* withinCallTimeout(session.unlink(state.targetEnvironmentId)).pipe(
+          Effect.result,
+        );
         if (Result.isFailure(unlinked)) {
           yield* recordFailure(
             state,
@@ -417,9 +439,12 @@ export const make = Effect.gen(function* () {
               ),
             { discard: true },
           );
-        }).pipe(Effect.scoped, Effect.timeout(PEER_LINKS_FORGET_TIMEOUT)),
+        }).pipe(Effect.scoped),
       )
       .pipe(
+        // The wait for a reconciliation to let go of the lock counts too: removing an environment
+        // must not stall behind unrelated environments that are slow to answer.
+        Effect.timeout(PEER_LINKS_FORGET_TIMEOUT),
         Effect.catch((error) =>
           Effect.logWarning("Could not unlink a removed environment's links").pipe(
             Effect.annotateLogs({ sourceEnvironmentId, reason: error.message }),
