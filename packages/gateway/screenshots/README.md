@@ -1,6 +1,6 @@
 # README screenshots
 
-This package regenerates the six screenshots in `docs/screenshots` with deterministic fake data.
+This package regenerates the screenshots in `docs/screenshots` with deterministic fake data.
 It expects `packages/web/dist/client` to exist and never builds the web app itself.
 
 ## Local browser

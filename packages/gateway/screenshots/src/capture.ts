@@ -167,6 +167,25 @@ const fixtures = [
     const height = yield* dialogHeight;
     yield* captureScreenshot({ fileName: "authorized-clients.png", height });
   }),
+  Effect.gen(function* () {
+    const page = yield* PlaywrightPage;
+    yield* openAdminPage;
+    yield* page.getByRole("button", { name: "Tags of Workstation", exact: true }).click();
+    yield* page.getByLabel("New tag", { exact: true }).fill("design");
+    const height = yield* pageHeight;
+    yield* captureScreenshot({ fileName: "environment-tags.png", height });
+  }),
+  Effect.gen(function* () {
+    const page = yield* PlaywrightPage;
+    yield* openAdminPage;
+    yield* page.getByRole("button", { name: "Links", exact: true }).first().click();
+    yield* page
+      .getByRole("dialog", { name: "Linked environments", exact: true })
+      .getByText("CI Runner", { exact: true })
+      .waitFor({ state: "visible" });
+    const height = yield* dialogHeight;
+    yield* captureScreenshot({ fileName: "linked-environments.png", height });
+  }),
 ];
 
 export const captureScreenshots = Effect.fn("screenshots.capture")(function* ({

@@ -6,12 +6,16 @@ import {
   GetCurrentUser,
   GetGatewayStatus,
   ListEnvironmentClients,
+  ListEnvironmentPeerLinks,
   ListEnvironments,
+  ListEnvironmentTags,
 } from "@t3code-gateway/contracts/rpc";
 import type {
   CurrentUser,
   EnvironmentClientSession,
+  EnvironmentPeerLink,
   EnvironmentRecord,
+  EnvironmentTag,
   GatewayStatus,
 } from "@t3code-gateway/contracts/schemas";
 import { DEFAULT_BROWSER_TOKEN_SCOPES } from "@t3code-gateway/contracts/schemas";
@@ -58,6 +62,8 @@ const gatewayStatus = {
   },
 } satisfies GatewayStatus;
 
+const environmentId = (slug: string) => `screenshot-${slug}`;
+
 const browserTokenScopes = [...DEFAULT_BROWSER_TOKEN_SCOPES];
 
 const environmentEntries: ReadonlyArray<readonly [slug: string, label: string]> = [
@@ -71,7 +77,7 @@ const environmentEntries: ReadonlyArray<readonly [slug: string, label: string]> 
 ];
 
 const environments = environmentEntries.map(([slug, label]) => ({
-  environmentId: `screenshot-${slug}`,
+  environmentId: environmentId(slug),
   slug,
   label,
   enabled: true,
@@ -220,11 +226,88 @@ const clients = [
   },
 ] satisfies ReadonlyArray<EnvironmentClientSession>;
 
+const tags = [
+  {
+    name: "frontend",
+    access: "approval-required",
+    environmentIds: ["workstation", "design-lab", "laptop"].map(environmentId),
+  },
+  {
+    name: "infra",
+    access: "read-only",
+    environmentIds: ["workstation", "build-server", "home-server", "ci-runner"].map(environmentId),
+  },
+  {
+    name: "lab",
+    access: "auto",
+    environmentIds: ["design-lab", "remote-lab"].map(environmentId),
+  },
+] satisfies ReadonlyArray<EnvironmentTag>;
+
+const workstationPeerLink = (
+  target: string,
+  link: Partial<Omit<EnvironmentPeerLink, "sourceEnvironmentId" | "targetEnvironmentId">>,
+): EnvironmentPeerLink => ({
+  sourceEnvironmentId: environmentId("workstation"),
+  targetEnvironmentId: environmentId(target),
+  access: null,
+  manual: false,
+  tags: [],
+  tagAccess: null,
+  linkedAt: "2026-07-26T08:00:00.000Z",
+  expiresAt: "2026-08-25T08:00:00.000Z",
+  peerStatus: "reachable",
+  lastAttemptAt: "2026-07-26T08:00:00.000Z",
+  lastFailure: null,
+  ...link,
+});
+
+const notLinkedYet = {
+  linkedAt: null,
+  expiresAt: null,
+  peerStatus: null,
+} as const;
+
+const workstationPeerLinks = [
+  workstationPeerLink("build-server", {
+    access: "read-only",
+    tags: ["infra"],
+    tagAccess: "read-only",
+  }),
+  workstationPeerLink("design-lab", {
+    access: "approval-required",
+    tags: ["frontend"],
+    tagAccess: "approval-required",
+  }),
+  workstationPeerLink("home-server", {
+    access: "full-access",
+    manual: true,
+    tags: ["infra"],
+    tagAccess: "read-only",
+  }),
+  workstationPeerLink("laptop", {
+    access: "approval-required",
+    tags: ["frontend"],
+    tagAccess: "approval-required",
+    peerStatus: "unreachable",
+  }),
+  workstationPeerLink("remote-lab", { ...notLinkedYet, manual: true, lastAttemptAt: null }),
+  workstationPeerLink("ci-runner", {
+    ...notLinkedYet,
+    access: "read-only",
+    tags: ["infra"],
+    tagAccess: "read-only",
+    lastFailure: "Could not reach https://ci-runner.code.example.com/: timed out after 30 s",
+  }),
+];
+
 const ScreenshotRpcs = RpcGroup.make(
   GetCurrentUser,
   GetGatewayStatus,
   ListEnvironments,
   ListEnvironmentClients,
+  ListEnvironmentTags,
+  ListEnvironmentPeerLinks,
 );
 
 const screenshotRpcHandlers = ScreenshotRpcs.toLayer(
@@ -233,6 +316,8 @@ const screenshotRpcHandlers = ScreenshotRpcs.toLayer(
     "gateway.status": () => Effect.succeed(gatewayStatus),
     "gateway.environments.list": () => Effect.succeed(environments),
     "gateway.environments.clients.list": () => Effect.succeed(clients),
+    "gateway.environments.tags.list": () => Effect.succeed(tags),
+    "gateway.environments.peerLinks.list": () => Effect.succeed(workstationPeerLinks),
   }),
 );
 

@@ -20,6 +20,7 @@ const localCommand = Command.make(
   {
     output: outputFlag,
     headful: Flag.Boolean("headful").pipe(
+      Flag.withDefault(false),
       Flag.withDescription("Show the local Chromium window while capturing."),
     ),
     executablePath: Flag.File("executable-path", { mustExist: true }).pipe(
