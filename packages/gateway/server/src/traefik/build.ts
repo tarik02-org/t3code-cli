@@ -13,7 +13,7 @@ interface TraefikRouter {
 
 interface TraefikService {
   loadBalancer: {
-    passHostHeader: false;
+    passHostHeader: true;
     servers: ReadonlyArray<{ url: string }>;
   };
 }
@@ -69,7 +69,9 @@ export const buildTraefikDynamicConfig = (
     routers[name] = router;
     services[name] = {
       loadBalancer: {
-        passHostHeader: false,
+        // T3 Code checks a DPoP proof against the URL it was sent to, so the environment must see
+        // the public host; with the endpoint's host, renewable sessions fail with a URL mismatch.
+        passHostHeader: true,
         servers: [{ url: stripTrailingSlash(environment.endpoint) }],
       },
     };

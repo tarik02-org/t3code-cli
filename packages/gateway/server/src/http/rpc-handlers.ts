@@ -1,7 +1,7 @@
 import { GatewayRequestContext } from "@t3code-gateway/contracts/gateway-session";
 import {
   CreateEnvironmentPairingLinkPayload,
-  CreateT3CodeCatalogEntryPayload,
+  CreateT3CodePairingPayload,
   DecideMcpAuthorizationPayload,
   EnvironmentIdPayload,
   GatewayRpcs,
@@ -180,9 +180,9 @@ export const layer = GatewayRpcs.toLayer(
           .createPairingLink(payload.environmentId, payload.input)
           .pipe(Effect.catchTags(environmentRpcErrors)),
 
-      "gateway.environments.t3codeCatalogEntry": (payload: CreateT3CodeCatalogEntryPayload) =>
+      "gateway.environments.t3codePairing": (payload: CreateT3CodePairingPayload) =>
         environments
-          .createT3CodeCatalogEntry(payload.environmentId, payload.input)
+          .createT3CodePairing(payload.environmentId, payload.input)
           .pipe(Effect.catchTags(environmentRpcErrors)),
 
       "gateway.environments.clients.revoke": (payload: RevokeEnvironmentClientPayload) =>

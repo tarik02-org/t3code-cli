@@ -5,8 +5,8 @@ import type {
   EnvironmentPairingLink,
   EnvironmentRecord,
   RevokeEnvironmentClientResponse,
-  T3CodeCatalogEntryRequest,
-  T3CodeCatalogEntryResponse,
+  T3CodePairingRequest,
+  T3CodePairingResponse,
   UpdateEnvironmentRequest,
   ValidateEnvironmentResponse,
 } from "@t3code-gateway/contracts/schemas";
@@ -34,11 +34,7 @@ import {
 import { isDnsSafeSlug } from "./slug.ts";
 import { validateEnvironmentInput } from "./validation.ts";
 import { computePublicUrls } from "./urls.ts";
-import {
-  createBearerTokenForClient,
-  createPairingCredential,
-  revokeClientSession,
-} from "./t3code-client.ts";
+import { createPairingCredential, revokeClientSession } from "./t3code-client.ts";
 
 export class EnvironmentService extends Context.Service<
   EnvironmentService,
@@ -71,10 +67,10 @@ export class EnvironmentService extends Context.Service<
       environmentId: string,
       input: CreateEnvironmentPairingLinkRequest,
     ) => Effect.Effect<EnvironmentPairingLink, EnvironmentFailure | DatabaseError>;
-    readonly createT3CodeCatalogEntry: (
+    readonly createT3CodePairing: (
       environmentId: string,
-      input: T3CodeCatalogEntryRequest,
-    ) => Effect.Effect<T3CodeCatalogEntryResponse, EnvironmentFailure | DatabaseError>;
+      input: T3CodePairingRequest,
+    ) => Effect.Effect<T3CodePairingResponse, EnvironmentFailure | DatabaseError>;
     readonly revokeClient: (
       environmentId: string,
       sessionId: string,
@@ -106,8 +102,6 @@ const rowToRecord = (
     updatedAt: row.updatedAt,
   };
 };
-
-const gatewayConnectionId = (environmentId: string) => `gateway:${environmentId}`;
 
 const buildPairingUrl = (publicHttpBaseUrl: string, credential: string) => {
   const url = new URL(publicHttpBaseUrl);
@@ -445,7 +439,7 @@ export const make = Effect.gen(function* () {
       } satisfies EnvironmentPairingLink;
     });
 
-  const createT3CodeCatalogEntry = (environmentId: string, input: T3CodeCatalogEntryRequest) =>
+  const createT3CodePairing = (environmentId: string, input: T3CodePairingRequest) =>
     Effect.gen(function* () {
       const row = yield* environmentRepository.findEnvironment(environmentId);
 
@@ -457,50 +451,25 @@ export const make = Effect.gen(function* () {
         return yield* new EnvironmentFailure({ message: "Environment is disabled", status: 409 });
       }
 
-      const scopes = decodeStringArrayJson(row.browserTokenScopesJson);
       const adminBearerToken = yield* adminTokens.ensureFresh(environmentId);
       if (adminBearerToken.length === 0) {
         return yield* new EnvironmentFailure({ message: "Admin bearer token is required" });
       }
 
-      const bearerToken = yield* createBearerTokenForClient(
-        client,
-        row.endpoint,
-        adminBearerToken,
-        {
-          label:
-            input.clientLabel === undefined || input.clientLabel.length === 0
-              ? "gateway"
-              : input.clientLabel,
-          scopes,
-        },
-      );
-      const publicUrls = computePublicUrls(row.slug, config.publicBaseDomain);
+      const pairingCode = yield* createPairingCredential(client, row.endpoint, adminBearerToken, {
+        label:
+          input.clientLabel === undefined || input.clientLabel.length === 0
+            ? "gateway"
+            : input.clientLabel,
+        scopes: decodeStringArrayJson(row.browserTokenScopesJson),
+      });
 
       return {
-        schemaVersion: 1 as const,
-        target: {
-          _tag: "BearerConnectionTarget" as const,
-          environmentId: row.environmentId,
-          label: row.label,
-          connectionId: gatewayConnectionId(row.environmentId),
-        },
-        profile: {
-          _tag: "BearerConnectionProfile" as const,
-          connectionId: gatewayConnectionId(row.environmentId),
-          environmentId: row.environmentId,
-          label: row.label,
-          httpBaseUrl: publicUrls.publicHttpBaseUrl,
-          wsBaseUrl: publicUrls.publicWsBaseUrl,
-        },
-        credential: {
-          connectionId: gatewayConnectionId(row.environmentId),
-          credential: {
-            _tag: "BearerConnectionCredential" as const,
-            token: bearerToken.accessToken,
-          },
-        },
-      } satisfies T3CodeCatalogEntryResponse;
+        environmentId: row.environmentId,
+        label: row.label,
+        httpBaseUrl: computePublicUrls(row.slug, config.publicBaseDomain).publicHttpBaseUrl,
+        pairingCode,
+      } satisfies T3CodePairingResponse;
     });
 
   const revokeClient = (environmentId: string, sessionId: string) =>
@@ -554,7 +523,7 @@ export const make = Effect.gen(function* () {
     validateForEdit,
     listClients,
     createPairingLink,
-    createT3CodeCatalogEntry,
+    createT3CodePairing,
     revokeClient,
   });
 });
