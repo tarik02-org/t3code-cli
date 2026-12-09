@@ -1,5 +1,3 @@
-"use client";
-
 import { Toast } from "@base-ui/react/toast";
 import {
   CircleAlertIcon,
@@ -17,34 +15,18 @@ interface GatewayToastData {}
 
 const toastManager = Toast.createToastManager<GatewayToastData>();
 
-function toastIcon(type: unknown) {
-  switch (type) {
-    case "error":
-      return CircleAlertIcon;
-    case "success":
-      return CircleCheckIcon;
-    case "warning":
-      return TriangleAlertIcon;
-    case "loading":
-      return LoaderCircleIcon;
-    default:
-      return InfoIcon;
-  }
-}
+const TOAST_ICONS = {
+  error: CircleAlertIcon,
+  info: InfoIcon,
+  loading: LoaderCircleIcon,
+  success: CircleCheckIcon,
+  warning: TriangleAlertIcon,
+} as const;
 
-function toastIconClassName(type: unknown) {
-  switch (type) {
-    case "error":
-      return "text-destructive-foreground";
-    case "success":
-      return "text-success-foreground";
-    case "warning":
-      return "text-warning-foreground";
-    case "loading":
-      return "text-muted-foreground animate-spin";
-    default:
-      return "text-muted-foreground";
-  }
+function toastIcon(type: string | undefined) {
+  return type !== undefined && type in TOAST_ICONS
+    ? TOAST_ICONS[type as keyof typeof TOAST_ICONS]
+    : null;
 }
 
 function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
@@ -62,7 +44,7 @@ function Toasts() {
   return (
     <Toast.Portal data-slot="toast-portal">
       <Toast.Viewport
-        className="fixed right-4 top-4 z-60 flex w-[calc(100%-2rem)] max-w-96 flex-col gap-3 outline-none sm:right-6 sm:top-6"
+        className="fixed top-(--toast-inset) right-(--toast-inset) z-100 flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 flex-col gap-3 outline-none [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]"
         data-slot="toast-viewport"
       >
         {toasts.map((toast) => {
@@ -70,25 +52,49 @@ function Toasts() {
 
           return (
             <Toast.Root
-              className="relative rounded-lg border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-lg/5 transition-[opacity,scale,translate] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:translate-x-3 data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:translate-x-3 data-starting-style:scale-98 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]"
+              className="dropdown-glass relative select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s] data-ending-style:translate-x-[calc(100%+var(--toast-inset))] data-ending-style:opacity-0 data-starting-style:translate-x-[calc(100%+var(--toast-inset))]"
               data-slot="toast-root"
               key={toast.id}
               toast={toast}
             >
-              <Toast.Content className="flex min-w-0 items-start gap-3 px-3.5 py-3 text-sm">
-                <Icon className={cn("mt-0.5 size-4.5 shrink-0", toastIconClassName(toast.type))} />
-                <div className="min-w-0 flex-1">
-                  <Toast.Title className="min-w-0 [overflow-wrap:anywhere] font-medium" />
-                  <Toast.Description className="mt-1 text-muted-foreground" />
-                </div>
+              <div className="absolute -top-1.5 -right-1.5 z-20">
                 <button
                   aria-label="Dismiss notification"
-                  className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                  className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                  data-slot="toast-close"
                   onClick={() => toastManager.close(toast.id)}
                   type="button"
                 >
-                  <XIcon className="size-3" />
+                  <XIcon className="size-3" strokeWidth={2.25} />
                 </button>
+              </div>
+              <Toast.Content className="flex min-w-0 flex-col gap-0.5 py-3 pr-6 pl-3.5 text-sm">
+                <div className="flex min-w-0 gap-2">
+                  {Icon ? (
+                    <div
+                      className="[&>svg]:h-lh [&>svg]:w-4 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+                      data-slot="toast-icon"
+                    >
+                      <Icon
+                        className={cn(
+                          toast.type === "error" && "text-destructive",
+                          toast.type === "info" && "text-info",
+                          toast.type === "success" && "text-success",
+                          toast.type === "warning" && "text-warning",
+                          toast.type === "loading" && "animate-spin opacity-80",
+                        )}
+                      />
+                    </div>
+                  ) : null}
+                  <Toast.Title
+                    className="min-w-0 wrap-break-word font-medium"
+                    data-slot="toast-title"
+                  />
+                </div>
+                <Toast.Description
+                  className="min-w-0 select-text wrap-break-word text-muted-foreground"
+                  data-slot="toast-description"
+                />
               </Toast.Content>
             </Toast.Root>
           );

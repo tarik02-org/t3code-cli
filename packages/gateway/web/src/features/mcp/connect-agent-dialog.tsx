@@ -46,11 +46,8 @@ export function ConnectAgentDialog({
         <DialogPanel className="space-y-4">
           <div className="flex items-center gap-3">
             <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={signIn}
-              onValueChange={(value) => {
+              value={[signIn]}
+              onValueChange={([value]) => {
                 if (value === "oauth" || value === "token") {
                   setSignIn(value);
                 }
