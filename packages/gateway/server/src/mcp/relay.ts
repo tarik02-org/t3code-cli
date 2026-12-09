@@ -21,6 +21,8 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { CompanionFollows } from "../companion/follows.ts";
+import { callCompanionTool, companionTools, isCompanionTool } from "../companion/tools.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
 import { joinBaseUrl } from "../environments/urls.ts";
 import { GATEWAY_VERSION } from "../version.ts";
@@ -130,6 +132,7 @@ const INSTRUCTIONS = [
   "This server relays T3 Code environments through T3 Code Gateway.",
   `Every T3 Code tool takes an \`${ENVIRONMENT_ARGUMENT}\` argument naming the environment it runs in;`,
   `\`${LIST_ENVIRONMENTS_TOOL}\` lists the environments this connection reaches.`,
+  "To coordinate with another thread, on this environment or another, follow it with `gateway_follow_thread` and receive its notices with `gateway_yield`.",
 ].join(" ");
 
 const toolError = (message: string): CallToolResult => ({
@@ -193,6 +196,7 @@ export class McpRelay extends Context.Service<
 export const make = Effect.gen(function* () {
   const environments = yield* EnvironmentRepository;
   const upstreams = yield* McpUpstreamClients;
+  const follows = yield* CompanionFollows;
   const httpClient = yield* HttpClient.HttpClient;
   const toolCache = new Map<string, CachedTools>();
   const context = yield* Effect.context<never>();
@@ -317,7 +321,11 @@ export const make = Effect.gen(function* () {
           }
         }
       }
-      return [listEnvironmentsTool, ...[...byName.values()].map(withEnvironmentArgument)];
+      return [
+        listEnvironmentsTool,
+        ...companionTools,
+        ...[...byName.values()].map(withEnvironmentArgument),
+      ];
     });
 
   const listEnvironments = (caller: McpCaller) =>
@@ -340,6 +348,21 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       if (name === LIST_ENVIRONMENTS_TOOL) {
         return yield* listEnvironments(caller);
+      }
+      if (isCompanionTool(name)) {
+        const reachable = yield* callerEnvironments(caller);
+        return yield* callCompanionTool(follows, caller, reachable, name, args).pipe(
+          Effect.catchTags({
+            CompanionInvalidRequestError: (error) =>
+              Effect.fail(new RelayRpcError(ErrorCode.InvalidParams, error.message)),
+            CompanionEnvironmentError: (error) => Effect.succeed(toolError(error.message)),
+            CompanionUnknownEnvironmentError: (error) => Effect.succeed(toolError(error.message)),
+            DatabaseError: (error) =>
+              Effect.fail(
+                new McpRelayError({ message: `Could not store the follow: ${error.message}` }),
+              ),
+          }),
+        );
       }
       if (!isRelayedTool(name)) {
         return yield* Effect.fail(

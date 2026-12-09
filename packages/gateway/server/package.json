@@ -25,6 +25,8 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",
     "drizzle-kit": "catalog:",
     "vite-plus": "catalog:"
