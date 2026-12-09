@@ -24,6 +24,7 @@ import { DatabaseError } from "../db/errors.ts";
 import { McpUpstreamCredentials } from "../mcp/upstream-credentials.ts";
 import { AdminTokenRotation, adminTokenStatus } from "./admin-token-rotation.ts";
 import { EnvironmentClientSessions } from "./client-sessions.ts";
+import { EnvironmentPeerLinks } from "./peer-links.ts";
 import {
   decodeStringArrayJson,
   decodeUnknownJson,
@@ -122,6 +123,7 @@ export const make = Effect.gen(function* () {
   const adminTokens = yield* AdminTokenRotation;
   const mcpCredentials = yield* McpUpstreamCredentials;
   const clientSessions = yield* EnvironmentClientSessions;
+  const peerLinks = yield* EnvironmentPeerLinks;
   const config = yield* GatewayRuntimeConfig;
   const client = yield* HttpClient.HttpClient;
   const validationContext = { environmentRepository, config, client };
@@ -346,6 +348,7 @@ export const make = Effect.gen(function* () {
       }
 
       yield* mcpCredentials.revokeEnvironment(environmentId);
+      yield* peerLinks.forgetSource(environmentId);
       yield* environmentRepository.deleteEnvironment(environmentId);
     });
 
@@ -530,12 +533,23 @@ export const make = Effect.gen(function* () {
   return EnvironmentService.of({
     list,
     get,
-    create: (input) => create(input).pipe(Effect.tap(() => clientSessions.reconcile)),
-    // An update may carry a new admin token, so the subscription reconnects with it.
+    create: (input) =>
+      create(input).pipe(
+        Effect.tap(() => clientSessions.reconcile),
+        Effect.tap(() => peerLinks.trigger),
+      ),
+    // An update may carry a new admin token, so the subscription reconnects with it. A new slug
+    // moves the public URL other environments link this one at.
     update: (environmentId, input) =>
-      update(environmentId, input).pipe(Effect.tap(() => clientSessions.restart(environmentId))),
+      update(environmentId, input).pipe(
+        Effect.tap(() => clientSessions.restart(environmentId)),
+        Effect.tap(() => peerLinks.trigger),
+      ),
     remove: (environmentId) =>
-      remove(environmentId).pipe(Effect.tap(() => clientSessions.reconcile)),
+      remove(environmentId).pipe(
+        Effect.tap(() => clientSessions.reconcile),
+        Effect.tap(() => peerLinks.trigger),
+      ),
     validate,
     validateForEdit,
     listClients,

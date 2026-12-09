@@ -32,6 +32,7 @@ export function EnvironmentTable({
   environments,
   mcpCredentials,
   onEdit,
+  onLinks,
   onPair,
   onSessions,
   showWebColumn,
@@ -39,6 +40,7 @@ export function EnvironmentTable({
   environments: ReadonlyArray<EnvironmentRecord>;
   mcpCredentials: ReadonlyArray<McpUpstreamCredentialStatus>;
   onEdit: (environment: EnvironmentRecord) => void;
+  onLinks: (environment: EnvironmentRecord) => void;
   onPair: (environment: EnvironmentRecord) => void;
   onSessions: (environment: EnvironmentRecord) => void;
   showWebColumn: boolean;
@@ -56,7 +58,7 @@ export function EnvironmentTable({
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1040px]" : "min-w-[976px]",
+          showWebColumn ? "min-w-[1096px]" : "min-w-[1032px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -124,6 +126,9 @@ export function EnvironmentTable({
                   </Button>
                   <Button size="xs" variant="outline" onClick={() => onSessions(environment)}>
                     Sessions
+                  </Button>
+                  <Button size="xs" variant="outline" onClick={() => onLinks(environment)}>
+                    Links
                   </Button>
                   <Button size="xs" variant="outline" onClick={() => onEdit(environment)}>
                     Edit
@@ -387,7 +392,7 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
       <table
         className={cn(
           "w-full table-fixed text-left text-xs",
-          showWebColumn ? "min-w-[1040px]" : "min-w-[976px]",
+          showWebColumn ? "min-w-[1096px]" : "min-w-[1032px]",
         )}
       >
         <EnvironmentTableColumns showWebColumn={showWebColumn} />
@@ -434,6 +439,7 @@ export function EnvironmentTableSkeleton({ showWebColumn }: Readonly<{ showWebCo
                   <Skeleton className="h-6 w-10 rounded-md" />
                   <Skeleton className="h-6 w-16 rounded-md" />
                   <Skeleton className="h-6 w-10 rounded-md" />
+                  <Skeleton className="h-6 w-10 rounded-md" />
                   <Skeleton className="h-6 w-12 rounded-md" />
                 </div>
               </td>
@@ -455,7 +461,7 @@ function EnvironmentTableColumns({ showWebColumn }: Readonly<{ showWebColumn: bo
       <col className="w-26" />
       <col className="w-18" />
       {showWebColumn ? <col className="w-16" /> : null}
-      <col className="w-[17.5rem]" />
+      <col className="w-[21rem]" />
     </colgroup>
   );
 }

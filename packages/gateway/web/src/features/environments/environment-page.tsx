@@ -18,6 +18,8 @@ import { useAddEnvironmentDialogStore } from "./add-environment-store.ts";
 import { EditEnvironmentDialog } from "./edit-environment-dialog.tsx";
 import { useEditEnvironmentDialogStore } from "./edit-environment-store.ts";
 import { EnvironmentTable, EnvironmentTableSkeleton } from "./environment-table.tsx";
+import { LinksDialog } from "./links-dialog.tsx";
+import { useLinksDialogStore } from "./links-dialog-store.ts";
 import { PairingDialog } from "./pairing-dialog.tsx";
 import { usePairingDialogStore } from "./pairing-dialog-store.ts";
 import {
@@ -36,6 +38,7 @@ export function EnvironmentPage() {
   const openEditDialog = useEditEnvironmentDialogStore((state) => state.openFor);
   const openPairingDialog = usePairingDialogStore((state) => state.openFor);
   const openSessionsDialog = useSessionsDialogStore((state) => state.openFor);
+  const openLinksDialog = useLinksDialogStore((state) => state.openFor);
   const loadT3CodeCatalog = useT3CodeCatalogStore((state) => state.load);
 
   const currentUserQuery = useQuery({
@@ -118,6 +121,7 @@ export function EnvironmentPage() {
           environments={environmentsQuery.data ?? []}
           mcpCredentials={mcpCredentialsQuery.data ?? []}
           onEdit={openEditDialog}
+          onLinks={openLinksDialog}
           onSessions={openSessionsDialog}
           onPair={openPairingDialog}
           showWebColumn={gatewayStatusQuery.data?.t3codeWeb.available === true}
@@ -128,6 +132,7 @@ export function EnvironmentPage() {
       <EditEnvironmentDialog />
       <PairingDialog />
       <SessionsDialog />
+      <LinksDialog environments={environmentsQuery.data ?? []} />
     </AdminShell>
   );
 }

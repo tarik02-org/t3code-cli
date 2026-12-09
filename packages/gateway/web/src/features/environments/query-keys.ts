@@ -5,3 +5,6 @@ export const IS_BROWSER = typeof window !== "undefined";
 
 export const environmentClientsQueryKey = (environmentId: string | undefined) =>
   ["gateway", "environments", environmentId, "clients"] as const;
+
+export const environmentPeerLinksQueryKey = (environmentId: string | undefined) =>
+  ["gateway", "environments", environmentId, "peerLinks"] as const;

@@ -11,7 +11,7 @@ import * as Reactivity from "effect/reactivity/Reactivity";
 import { GatewayRuntimeConfig } from "../config.ts";
 import { DatabaseError, migrationError, openError, reasonFromPlatformError } from "./errors.ts";
 
-const migrationsFolder = new URL("../../drizzle", import.meta.url).pathname;
+const migrationsFolder = new URL("../../drizzle", import.meta.url);
 
 export interface GatewayDatabaseClient extends Effect.Success<
   ReturnType<typeof SQLiteNodeDrizzle.makeWithDefaults>
@@ -58,10 +58,19 @@ export const make = Effect.gen(function* () {
     Effect.provideService(SqliteClient.SqliteClient, client),
   );
   const path = yield* Path.Path;
+  // A URL's pathname keeps the drive letter's leading slash on Windows.
+  const migrationsPath = yield* path.fromFileUrl(migrationsFolder).pipe(
+    Effect.catchTags({
+      BadArgument: (error) =>
+        Effect.fail(
+          new DatabaseError({ operation: "migrate", reason: "badArgument", cause: error }),
+        ),
+    }),
+  );
 
   return GatewayDatabase.of({
     db,
-    runMigrations: migrate(db, { migrationsFolder: path.resolve(migrationsFolder) }).pipe(
+    runMigrations: migrate(db, { migrationsFolder: migrationsPath }).pipe(
       Effect.asVoid,
       Effect.catchTags(migrationError),
     ),

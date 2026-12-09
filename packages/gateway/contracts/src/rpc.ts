@@ -25,6 +25,8 @@ import {
   EnvironmentFailure,
   EnvironmentInput,
   EnvironmentPairingLink,
+  EnvironmentPeerLink,
+  SetEnvironmentPeerLinkRequest,
   EnvironmentRecord,
   GatewayStatus,
   RevokeEnvironmentClientResponse,
@@ -202,6 +204,20 @@ export class RevokeEnvironmentClient extends Rpc.make("gateway.environments.clie
   error: EnvironmentFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
+/** The pairs whose source is the given environment. */
+export class ListEnvironmentPeerLinks extends Rpc.make("gateway.environments.peerLinks.list", {
+  payload: EnvironmentIdPayload,
+  success: Schema.Array(EnvironmentPeerLink),
+  error: EnvironmentFailure,
+}).middleware(GatewaySessionMiddleware) {}
+
+/** Starts, changes or stops linking one pair; answers with the source's pairs. */
+export class SetEnvironmentPeerLink extends Rpc.make("gateway.environments.peerLinks.set", {
+  payload: SetEnvironmentPeerLinkRequest,
+  success: Schema.Array(EnvironmentPeerLink),
+  error: EnvironmentFailure,
+}).middleware(GatewaySessionMiddleware) {}
+
 export class GetTraefikConfig extends Rpc.make("gateway.traefik.config", {
   success: TraefikConfigResponse,
 }).middleware(GatewaySessionMiddleware) {}
@@ -267,6 +283,8 @@ export class GatewayRpcs extends RpcGroup.make(
   CreateEnvironmentPairingLink,
   CreateT3CodeCatalogEntry,
   RevokeEnvironmentClient,
+  ListEnvironmentPeerLinks,
+  SetEnvironmentPeerLink,
   GetTraefikConfig,
   ListMcpGrants,
   CreateMcpToken,
