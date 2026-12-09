@@ -21,7 +21,8 @@ import { Switch } from "../../components/ui/switch.tsx";
 import { toastManager } from "../../components/ui/toast.tsx";
 import { listEnvironmentPeerLinks, setEnvironmentPeerLink } from "../../lib/gateway-api.ts";
 import { cn } from "../../lib/utils.ts";
-import { MCP_ACCESS_OPTIONS, mcpAccessTitle } from "../mcp/mcp-access.ts";
+import { mcpAccessTitle } from "../mcp/mcp-access.ts";
+import { McpAccessSelect } from "../mcp/mcp-access-select.tsx";
 import { useLinksDialogStore } from "./links-dialog-store.ts";
 import { environmentPeerLinksQueryKey, IS_BROWSER } from "./query-keys.ts";
 
@@ -222,26 +223,13 @@ function LinkRow({
           </Button>
         ) : null}
         {access === null ? null : (
-          <select
-            aria-label={`Access to ${target.label}`}
-            className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-6"
+          <McpAccessSelect
+            label={`Access to ${target.label}`}
+            className="w-40"
             disabled={pending}
             value={access}
-            onChange={(event) => {
-              const option = MCP_ACCESS_OPTIONS.find(
-                (candidate) => candidate.access === event.target.value,
-              );
-              if (option !== undefined) {
-                onChange({ _tag: "Manual", access: option.access });
-              }
-            }}
-          >
-            {MCP_ACCESS_OPTIONS.map((option) => (
-              <option key={option.access} value={option.access} title={option.description}>
-                {option.title}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => onChange({ _tag: "Manual", access: next })}
+          />
         )}
       </div>
     </div>

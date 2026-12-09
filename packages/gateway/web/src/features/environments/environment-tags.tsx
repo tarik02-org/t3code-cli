@@ -13,7 +13,8 @@ import { Input } from "../../components/ui/input.tsx";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover.tsx";
 import { toastManager } from "../../components/ui/toast.tsx";
 import { setEnvironmentTagAccess, setEnvironmentTags } from "../../lib/gateway-api.ts";
-import { MCP_ACCESS_OPTIONS, mcpAccessTitle } from "../mcp/mcp-access.ts";
+import { mcpAccessTitle } from "../mcp/mcp-access.ts";
+import { McpAccessSelect } from "../mcp/mcp-access-select.tsx";
 import { ENVIRONMENT_TAGS_QUERY_KEY } from "./query-keys.ts";
 
 const errorMessage = (cause: unknown, fallback: string) =>
@@ -98,26 +99,13 @@ export function EnvironmentTagsCell({
               {own.map((tag) => (
                 <li className="flex items-center gap-2" key={tag.name}>
                   <span className="min-w-0 flex-1 truncate text-xs font-medium">{tag.name}</span>
-                  <select
-                    aria-label={`Access of tag ${tag.name}`}
-                    className="h-6 rounded-md border border-input bg-background px-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  <McpAccessSelect
+                    label={`Access of tag ${tag.name}`}
+                    className="w-40"
                     disabled={pending}
                     value={tag.access}
-                    onChange={(event) => {
-                      const option = MCP_ACCESS_OPTIONS.find(
-                        (candidate) => candidate.access === event.target.value,
-                      );
-                      if (option !== undefined) {
-                        accessMutation.mutate({ name: tag.name, access: option.access });
-                      }
-                    }}
-                  >
-                    {MCP_ACCESS_OPTIONS.map((option) => (
-                      <option key={option.access} value={option.access} title={option.description}>
-                        {option.title}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(access) => accessMutation.mutate({ name: tag.name, access })}
+                  />
                   <Button
                     aria-label={`Remove tag ${tag.name}`}
                     size="xs"
