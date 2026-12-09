@@ -137,11 +137,8 @@ export function CreateTokenDialog({
                 <section className="space-y-3">
                   <Label>Expires</Label>
                   <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    size="sm"
-                    value={expiry}
-                    onValueChange={(value) => {
+                    value={[expiry]}
+                    onValueChange={([value]) => {
                       const option = EXPIRY_OPTIONS.find((candidate) => candidate.value === value);
                       if (option !== undefined) {
                         setExpiry(option.value);

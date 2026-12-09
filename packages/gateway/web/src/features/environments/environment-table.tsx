@@ -214,7 +214,7 @@ function AdminTokenStatusBadge({
 }>) {
   const status = environment.adminTokenStatus;
   let label: string;
-  let variant: "default" | "destructive" | "ghost" | "outline" | "secondary";
+  let variant: "error" | "outline" | "secondary" | "success" | "warning";
   let details: ReactNode;
 
   switch (status["_tag"]) {
@@ -225,7 +225,7 @@ function AdminTokenStatusBadge({
       break;
     case "Healthy":
       label = "Healthy";
-      variant = "secondary";
+      variant = "success";
       details = (
         <div className="flex flex-col gap-1">
           <p>Expires: {formatDate(status.expiresAt)}</p>
@@ -238,7 +238,7 @@ function AdminTokenStatusBadge({
       break;
     case "RotationDue":
       label = "Rotation due";
-      variant = "default";
+      variant = "warning";
       details = (
         <div className="flex flex-col gap-1">
           <p>Rotation is due before {formatDate(status.expiresAt)}.</p>
@@ -251,7 +251,7 @@ function AdminTokenStatusBadge({
       break;
     case "Retrying":
       label = "Retrying";
-      variant = "outline";
+      variant = "warning";
       details = (
         <div className="flex flex-col gap-1">
           <p>Expires: {status.expiresAt === null ? "Unknown" : formatDate(status.expiresAt)}</p>
@@ -262,7 +262,7 @@ function AdminTokenStatusBadge({
       break;
     case "RepairRequired":
       label = "Re-pair required";
-      variant = "destructive";
+      variant = "error";
       details = (
         <div className="flex flex-col gap-1">
           <p>Expires: {status.expiresAt === null ? "Unknown" : formatDate(status.expiresAt)}</p>
@@ -273,7 +273,7 @@ function AdminTokenStatusBadge({
       break;
     case "Paused":
       label = "Paused";
-      variant = "ghost";
+      variant = "secondary";
       details = (
         <div className="flex flex-col gap-1">
           <p>Maintenance is paused while this environment is disabled.</p>
@@ -549,7 +549,7 @@ function T3CodeCatalogSwitch({
                       onClick={() => installMutation.mutate(clientLabel ?? "")}
                     />
                   }
-                  variant="destructive"
+                  variant="error"
                 />
               }
             >
