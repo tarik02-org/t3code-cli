@@ -18,10 +18,7 @@ import {
   EnvironmentInput,
   McpAuthorizationRequest,
   McpFailure,
-  EnvironmentTagNamePayload,
   SetEnvironmentPeerLinkRequest,
-  SetEnvironmentTagAccessRequest,
-  SetEnvironmentTagsRequest,
 } from "@t3code-gateway/contracts/schemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -193,20 +190,8 @@ export const layer = GatewayRpcs.toLayer(
           .revokeClient(payload.environmentId, payload.sessionId)
           .pipe(Effect.catchTags(environmentRpcErrors)),
 
-      "gateway.environments.tags.list": () =>
-        peerLinks.listTags.pipe(Effect.catchTags(environmentRpcDatabaseErrors)),
-
-      "gateway.environments.tags.set": (payload: SetEnvironmentTagsRequest) =>
-        peerLinks.setTags(payload).pipe(Effect.catchTags(environmentRpcErrors)),
-
-      "gateway.environments.tags.setAccess": (payload: SetEnvironmentTagAccessRequest) =>
-        peerLinks.setTagAccess(payload).pipe(Effect.catchTags(environmentRpcErrors)),
-
-      "gateway.environments.tags.delete": (payload: EnvironmentTagNamePayload) =>
-        peerLinks.deleteTag(payload.name).pipe(Effect.catchTags(environmentRpcDatabaseErrors)),
-
-      "gateway.environments.peerLinks.list": (payload: EnvironmentIdPayload) =>
-        peerLinks.list(payload.environmentId).pipe(Effect.catchTags(environmentRpcErrors)),
+      "gateway.environments.peerLinks.list": () =>
+        peerLinks.list.pipe(Effect.catchTags(environmentRpcDatabaseErrors)),
 
       "gateway.environments.peerLinks.set": (payload: SetEnvironmentPeerLinkRequest) =>
         peerLinks.set(payload).pipe(Effect.catchTags(environmentRpcErrors)),

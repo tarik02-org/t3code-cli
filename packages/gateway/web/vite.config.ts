@@ -38,6 +38,12 @@ export default defineConfig({
           },
         },
         {
+          path: "/admin/links",
+          prerender: {
+            crawlLinks: false,
+          },
+        },
+        {
           path: "/admin/sessions",
           prerender: {
             crawlLinks: false,

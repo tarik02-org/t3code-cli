@@ -103,10 +103,7 @@ export const environmentClientSessions = sqliteTable("environment_client_session
   syncedAt: text("synced_at").notNull(),
 });
 
-/**
- * A pair set by hand: the source environment links the target and reads its threads, at `access`,
- * or, with `access` null, does not link it whatever tags the two share.
- */
+/** A pair the gateway keeps linked: the source environment links the target and reads its threads. */
 export const environmentPeerLinkPairs = sqliteTable(
   "environment_peer_link_pairs",
   {
@@ -116,7 +113,7 @@ export const environmentPeerLinkPairs = sqliteTable(
     targetEnvironmentId: text("target_environment_id")
       .notNull()
       .references(() => environments.environmentId, { onDelete: "cascade" }),
-    access: text("access").$type<McpAccess>(),
+    access: text("access").$type<McpAccess>().notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -145,25 +142,4 @@ export const environmentPeerLinkStates = sqliteTable(
     lastFailure: text("last_failure"),
   },
   (table) => [primaryKey({ columns: [table.sourceEnvironmentId, table.targetEnvironmentId] })],
-);
-
-/** A tag environments share to be linked to each other, at the tag's access. */
-export const environmentTags = sqliteTable("environment_tags", {
-  name: text("name").primaryKey(),
-  access: text("access").$type<McpAccess>().notNull(),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-});
-
-export const environmentTagAssignments = sqliteTable(
-  "environment_tag_assignments",
-  {
-    environmentId: text("environment_id")
-      .notNull()
-      .references(() => environments.environmentId, { onDelete: "cascade" }),
-    tag: text("tag")
-      .notNull()
-      .references(() => environmentTags.name, { onDelete: "cascade", onUpdate: "cascade" }),
-  },
-  (table) => [primaryKey({ columns: [table.environmentId, table.tag] })],
 );

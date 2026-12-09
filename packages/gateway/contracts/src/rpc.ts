@@ -26,11 +26,7 @@ import {
   EnvironmentInput,
   EnvironmentPairingLink,
   EnvironmentPeerLink,
-  EnvironmentTag,
-  EnvironmentTagNamePayload,
   SetEnvironmentPeerLinkRequest,
-  SetEnvironmentTagAccessRequest,
-  SetEnvironmentTagsRequest,
   EnvironmentRecord,
   GatewayStatus,
   RevokeEnvironmentClientResponse,
@@ -208,41 +204,13 @@ export class RevokeEnvironmentClient extends Rpc.make("gateway.environments.clie
   error: EnvironmentFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
-/** Every tag, with its access and the environments that carry it. */
-export class ListEnvironmentTags extends Rpc.make("gateway.environments.tags.list", {
-  success: Schema.Array(EnvironmentTag),
-  error: EnvironmentFailure,
-}).middleware(GatewaySessionMiddleware) {}
-
-/** Replaces an environment's tags; answers with every tag. */
-export class SetEnvironmentTags extends Rpc.make("gateway.environments.tags.set", {
-  payload: SetEnvironmentTagsRequest,
-  success: Schema.Array(EnvironmentTag),
-  error: EnvironmentFailure,
-}).middleware(GatewaySessionMiddleware) {}
-
-/** Changes the access a tag links its environments at; answers with every tag. */
-export class SetEnvironmentTagAccess extends Rpc.make("gateway.environments.tags.setAccess", {
-  payload: SetEnvironmentTagAccessRequest,
-  success: Schema.Array(EnvironmentTag),
-  error: EnvironmentFailure,
-}).middleware(GatewaySessionMiddleware) {}
-
-/** Removes a tag from every environment; answers with the tags left. */
-export class DeleteEnvironmentTag extends Rpc.make("gateway.environments.tags.delete", {
-  payload: EnvironmentTagNamePayload,
-  success: Schema.Array(EnvironmentTag),
-  error: EnvironmentFailure,
-}).middleware(GatewaySessionMiddleware) {}
-
-/** The pairs whose source is the given environment, set by hand or derived from tags. */
+/** Every pair the gateway keeps linked. */
 export class ListEnvironmentPeerLinks extends Rpc.make("gateway.environments.peerLinks.list", {
-  payload: EnvironmentIdPayload,
   success: Schema.Array(EnvironmentPeerLink),
   error: EnvironmentFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
-/** Sets one pair by hand, or hands it back to tags; answers with the source's pairs. */
+/** Starts, changes or stops linking one pair; answers with every pair. */
 export class SetEnvironmentPeerLink extends Rpc.make("gateway.environments.peerLinks.set", {
   payload: SetEnvironmentPeerLinkRequest,
   success: Schema.Array(EnvironmentPeerLink),
@@ -314,10 +282,6 @@ export class GatewayRpcs extends RpcGroup.make(
   CreateEnvironmentPairingLink,
   CreateT3CodeCatalogEntry,
   RevokeEnvironmentClient,
-  ListEnvironmentTags,
-  SetEnvironmentTags,
-  SetEnvironmentTagAccess,
-  DeleteEnvironmentTag,
   ListEnvironmentPeerLinks,
   SetEnvironmentPeerLink,
   GetTraefikConfig,

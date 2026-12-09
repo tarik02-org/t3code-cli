@@ -17,7 +17,6 @@ const DatabaseOperation = Schema.Literals([
   "mcpGrant",
   "environmentClientSessions",
   "environmentPeerLinks",
-  "environmentTags",
 ]);
 
 type DatabaseOperation = typeof DatabaseOperation.Type;

@@ -8,11 +8,10 @@ import { GatewayDatabase } from "./database.ts";
 import { DatabaseError, queryError } from "./errors.ts";
 import { environmentPeerLinkPairs, environmentPeerLinkStates } from "./schema.ts";
 
-/** A pair set by hand; `access` null keeps it from linking whatever tags the two share. */
 export interface EnvironmentPeerLinkPairRow {
   readonly sourceEnvironmentId: string;
   readonly targetEnvironmentId: string;
-  readonly access: McpAccess | null;
+  readonly access: McpAccess;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

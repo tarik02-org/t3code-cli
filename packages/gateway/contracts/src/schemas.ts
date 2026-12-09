@@ -428,55 +428,13 @@ export const EnvironmentPeerLinkPeerStatus = Schema.Literals([
 export type EnvironmentPeerLinkPeerStatus = typeof EnvironmentPeerLinkPeerStatus.Type;
 
 /**
- * A tag environments share to be linked to each other in both directions, at `access`. Of
- * several tags two environments share, the highest access wins.
- */
-export const EnvironmentTag = Schema.Struct({
-  name: Schema.String,
-  access: McpAccess,
-  /** The environments that carry the tag. */
-  environmentIds: Schema.Array(Schema.String),
-});
-
-export type EnvironmentTag = typeof EnvironmentTag.Type;
-
-export const SetEnvironmentTagsRequest = Schema.Struct({
-  environmentId: Schema.String,
-  /** The environment's whole set of tags; a tag not seen before starts at `read-only`. */
-  tags: Schema.Array(Schema.String),
-});
-
-export type SetEnvironmentTagsRequest = typeof SetEnvironmentTagsRequest.Type;
-
-export const SetEnvironmentTagAccessRequest = Schema.Struct({
-  name: Schema.String,
-  access: McpAccess,
-});
-
-export type SetEnvironmentTagAccessRequest = typeof SetEnvironmentTagAccessRequest.Type;
-
-export const EnvironmentTagNamePayload = Schema.Struct({
-  name: Schema.String,
-});
-
-export type EnvironmentTagNamePayload = typeof EnvironmentTagNamePayload.Type;
-
-/**
- * A pair the gateway keeps linked, or keeps from linking: the source environment links the
- * target, so its agents and clients read and follow the target's threads at `access`. Tags the two
- * share derive the pair; a pair set by hand overrides them.
+ * A pair the gateway keeps linked: the source environment links the target, so its agents and
+ * clients read and follow the target's threads at `access`.
  */
 export const EnvironmentPeerLink = Schema.Struct({
   sourceEnvironmentId: Schema.String,
   targetEnvironmentId: Schema.String,
-  /** The access the pair is linked at; `null` when it is set by hand not to link. */
-  access: Schema.NullOr(McpAccess),
-  /** Whether the pair is set by hand rather than derived from tags. */
-  manual: Schema.Boolean,
-  /** The tags both environments carry, which derive the pair unless it is set by hand. */
-  tags: Schema.Array(Schema.String),
-  /** The access the shared tags derive: the highest among them; `null` with no shared tag. */
-  tagAccess: Schema.NullOr(McpAccess),
+  access: McpAccess,
   /** When the gateway last linked the pair; `null` until it has. */
   linkedAt: Schema.NullOr(Schema.String),
   expiresAt: Schema.NullOr(Schema.String),
@@ -488,18 +446,11 @@ export const EnvironmentPeerLink = Schema.Struct({
 
 export type EnvironmentPeerLink = typeof EnvironmentPeerLink.Type;
 
-/** How one pair is decided: set by hand, at an access or not linked (`null`), or by shared tags. */
-export const EnvironmentPeerLinkSetting = Schema.Union([
-  Schema.TaggedStruct("Manual", { access: Schema.NullOr(McpAccess) }),
-  Schema.TaggedStruct("FromTags", {}),
-]);
-
-export type EnvironmentPeerLinkSetting = typeof EnvironmentPeerLinkSetting.Type;
-
 export const SetEnvironmentPeerLinkRequest = Schema.Struct({
   sourceEnvironmentId: Schema.String,
   targetEnvironmentId: Schema.String,
-  setting: EnvironmentPeerLinkSetting,
+  /** `null` stops linking the pair, and the gateway unlinks it. */
+  access: Schema.NullOr(McpAccess),
 });
 
 export type SetEnvironmentPeerLinkRequest = typeof SetEnvironmentPeerLinkRequest.Type;

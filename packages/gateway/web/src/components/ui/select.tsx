@@ -11,8 +11,13 @@ const Select = SelectPrimitive.Root;
 const selectTriggerVariants = cva(
   "relative inline-flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg border border-input bg-background text-left text-foreground shadow-xs/5 outline-none ring-ring/24 transition-[color,box-shadow,background-color] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] data-disabled:pointer-events-none data-disabled:opacity-64 data-popup-open:bg-accent/50 dark:bg-input/32 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
-    defaultVariants: { size: "default" },
+    defaultVariants: { size: "default", variant: "default" },
     variants: {
+      variant: {
+        default: "",
+        ghost:
+          "border-transparent bg-transparent shadow-none before:hidden hover:bg-accent dark:bg-transparent [&_[data-slot=select-icon]]:opacity-0 hover:[&_[data-slot=select-icon]]:opacity-100 focus-visible:[&_[data-slot=select-icon]]:opacity-100",
+      },
       size: {
         default: "min-h-9 px-[calc(--spacing(3)-1px)] text-base sm:min-h-8 sm:text-sm",
         sm: "min-h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] text-sm sm:min-h-7",
@@ -25,12 +30,13 @@ const selectTriggerVariants = cva(
 function SelectTrigger({
   className,
   size,
+  variant,
   children,
   ...props
 }: SelectPrimitive.Trigger.Props & VariantProps<typeof selectTriggerVariants>) {
   return (
     <SelectPrimitive.Trigger
-      className={cn(selectTriggerVariants({ size }), className)}
+      className={cn(selectTriggerVariants({ size, variant }), className)}
       data-slot="select-trigger"
       {...props}
     >

@@ -10,7 +10,6 @@ import {
   getCurrentUser,
   getGatewayStatus,
   listEnvironments,
-  listEnvironmentTags,
   listMcpUpstreamCredentials,
 } from "../../lib/gateway-api.ts";
 import { MCP_UPSTREAM_QUERY_KEY } from "../mcp/query-keys.ts";
@@ -19,13 +18,10 @@ import { useAddEnvironmentDialogStore } from "./add-environment-store.ts";
 import { EditEnvironmentDialog } from "./edit-environment-dialog.tsx";
 import { useEditEnvironmentDialogStore } from "./edit-environment-store.ts";
 import { EnvironmentTable, EnvironmentTableSkeleton } from "./environment-table.tsx";
-import { LinksDialog } from "./links-dialog.tsx";
-import { useLinksDialogStore } from "./links-dialog-store.ts";
 import { PairingDialog } from "./pairing-dialog.tsx";
 import { usePairingDialogStore } from "./pairing-dialog-store.ts";
 import {
   CURRENT_USER_QUERY_KEY,
-  ENVIRONMENT_TAGS_QUERY_KEY,
   ENVIRONMENTS_QUERY_KEY,
   GATEWAY_STATUS_QUERY_KEY,
   IS_BROWSER,
@@ -40,7 +36,6 @@ export function EnvironmentPage() {
   const openEditDialog = useEditEnvironmentDialogStore((state) => state.openFor);
   const openPairingDialog = usePairingDialogStore((state) => state.openFor);
   const openSessionsDialog = useSessionsDialogStore((state) => state.openFor);
-  const openLinksDialog = useLinksDialogStore((state) => state.openFor);
   const loadT3CodeCatalog = useT3CodeCatalogStore((state) => state.load);
 
   const currentUserQuery = useQuery({
@@ -54,12 +49,6 @@ export function EnvironmentPage() {
     queryFn: listEnvironments,
     enabled: IS_BROWSER && currentUserQuery.data != null,
     refetchInterval: 60_000,
-  });
-
-  const tagsQuery = useQuery({
-    queryKey: ENVIRONMENT_TAGS_QUERY_KEY,
-    queryFn: listEnvironmentTags,
-    enabled: IS_BROWSER && currentUserQuery.data != null,
   });
 
   const mcpCredentialsQuery = useQuery({
@@ -129,11 +118,9 @@ export function EnvironmentPage() {
           environments={environmentsQuery.data ?? []}
           mcpCredentials={mcpCredentialsQuery.data ?? []}
           onEdit={openEditDialog}
-          onLinks={openLinksDialog}
           onSessions={openSessionsDialog}
           onPair={openPairingDialog}
           showWebColumn={gatewayStatusQuery.data?.t3codeWeb.available === true}
-          tags={tagsQuery.data ?? []}
         />
       )}
 
@@ -141,7 +128,6 @@ export function EnvironmentPage() {
       <EditEnvironmentDialog />
       <PairingDialog />
       <SessionsDialog />
-      <LinksDialog environments={environmentsQuery.data ?? []} />
     </AdminShell>
   );
 }

@@ -8,14 +8,12 @@ import {
   ListEnvironmentClients,
   ListEnvironmentPeerLinks,
   ListEnvironments,
-  ListEnvironmentTags,
 } from "@t3code-gateway/contracts/rpc";
 import type {
   CurrentUser,
   EnvironmentClientSession,
   EnvironmentPeerLink,
   EnvironmentRecord,
-  EnvironmentTag,
   GatewayStatus,
 } from "@t3code-gateway/contracts/schemas";
 import { DEFAULT_BROWSER_TOKEN_SCOPES } from "@t3code-gateway/contracts/schemas";
@@ -226,34 +224,15 @@ const clients = [
   },
 ] satisfies ReadonlyArray<EnvironmentClientSession>;
 
-const tags = [
-  {
-    name: "frontend",
-    access: "approval-required",
-    environmentIds: ["workstation", "design-lab", "laptop"].map(environmentId),
-  },
-  {
-    name: "infra",
-    access: "read-only",
-    environmentIds: ["workstation", "build-server", "home-server", "ci-runner"].map(environmentId),
-  },
-  {
-    name: "lab",
-    access: "auto",
-    environmentIds: ["design-lab", "remote-lab"].map(environmentId),
-  },
-] satisfies ReadonlyArray<EnvironmentTag>;
-
-const workstationPeerLink = (
+const peerLink = (
+  source: string,
   target: string,
-  link: Partial<Omit<EnvironmentPeerLink, "sourceEnvironmentId" | "targetEnvironmentId">>,
+  access: EnvironmentPeerLink["access"],
+  link: Partial<EnvironmentPeerLink> = {},
 ): EnvironmentPeerLink => ({
-  sourceEnvironmentId: environmentId("workstation"),
+  sourceEnvironmentId: environmentId(source),
   targetEnvironmentId: environmentId(target),
-  access: null,
-  manual: false,
-  tags: [],
-  tagAccess: null,
+  access,
   linkedAt: "2026-07-26T08:00:00.000Z",
   expiresAt: "2026-08-25T08:00:00.000Z",
   peerStatus: "reachable",
@@ -262,51 +241,33 @@ const workstationPeerLink = (
   ...link,
 });
 
-const notLinkedYet = {
-  linkedAt: null,
-  expiresAt: null,
-  peerStatus: null,
-} as const;
-
-const workstationPeerLinks = [
-  workstationPeerLink("build-server", {
-    access: "read-only",
-    tags: ["infra"],
-    tagAccess: "read-only",
+const peerLinks = [
+  peerLink("workstation", "build-server", "read-only"),
+  peerLink("workstation", "design-lab", "approval-required"),
+  peerLink("workstation", "home-server", "full-access"),
+  peerLink("workstation", "laptop", "approval-required", { peerStatus: "unreachable" }),
+  peerLink("build-server", "workstation", "read-only"),
+  peerLink("design-lab", "workstation", "auto"),
+  peerLink("design-lab", "remote-lab", "auto"),
+  peerLink("laptop", "workstation", "full-access"),
+  peerLink("remote-lab", "design-lab", "read-only", {
+    linkedAt: null,
+    expiresAt: null,
+    peerStatus: null,
   }),
-  workstationPeerLink("design-lab", {
-    access: "approval-required",
-    tags: ["frontend"],
-    tagAccess: "approval-required",
+  peerLink("ci-runner", "build-server", "read-only", {
+    linkedAt: null,
+    expiresAt: null,
+    peerStatus: null,
+    lastFailure: "Could not reach https://build-server.code.example.com/: timed out after 30 s",
   }),
-  workstationPeerLink("home-server", {
-    access: "full-access",
-    manual: true,
-    tags: ["infra"],
-    tagAccess: "read-only",
-  }),
-  workstationPeerLink("laptop", {
-    access: "approval-required",
-    tags: ["frontend"],
-    tagAccess: "approval-required",
-    peerStatus: "unreachable",
-  }),
-  workstationPeerLink("remote-lab", { ...notLinkedYet, manual: true, lastAttemptAt: null }),
-  workstationPeerLink("ci-runner", {
-    ...notLinkedYet,
-    access: "read-only",
-    tags: ["infra"],
-    tagAccess: "read-only",
-    lastFailure: "Could not reach https://ci-runner.code.example.com/: timed out after 30 s",
-  }),
-];
+] satisfies ReadonlyArray<EnvironmentPeerLink>;
 
 const ScreenshotRpcs = RpcGroup.make(
   GetCurrentUser,
   GetGatewayStatus,
   ListEnvironments,
   ListEnvironmentClients,
-  ListEnvironmentTags,
   ListEnvironmentPeerLinks,
 );
 
@@ -316,8 +277,7 @@ const screenshotRpcHandlers = ScreenshotRpcs.toLayer(
     "gateway.status": () => Effect.succeed(gatewayStatus),
     "gateway.environments.list": () => Effect.succeed(environments),
     "gateway.environments.clients.list": () => Effect.succeed(clients),
-    "gateway.environments.tags.list": () => Effect.succeed(tags),
-    "gateway.environments.peerLinks.list": () => Effect.succeed(workstationPeerLinks),
+    "gateway.environments.peerLinks.list": () => Effect.succeed(peerLinks),
   }),
 );
 

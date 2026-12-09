@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "132273e0-6a47-48b4-a527-f7c82cdfa039",
+  "id": "adb4a21f-974c-4da0-8365-84a2e85a80bc",
   "prevIds": ["8a4fd01d-25fd-4079-9bea-916c280a92b3"],
   "ddl": [
     {
@@ -98,7 +98,7 @@
       "table": "environment_peer_link_pairs",
       "name": "access",
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,

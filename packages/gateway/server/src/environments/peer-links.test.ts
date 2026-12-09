@@ -12,7 +12,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { configLayer } from "../config.ts";
 import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
 import { layer as peerLinkRepositoryLayer } from "../db/environment-peer-link-repository.ts";
-import { layer as tagRepositoryLayer } from "../db/environment-tag-repository.ts";
 import {
   EnvironmentRepository,
   layer as environmentRepositoryLayer,
@@ -147,11 +146,9 @@ const run = <A, E>(
     ),
     NodeServices.layer,
   );
-  const repositories = Layer.mergeAll(
-    environmentRepositoryLayer,
-    peerLinkRepositoryLayer,
-    tagRepositoryLayer,
-  ).pipe(Layer.provideMerge(databaseLayer));
+  const repositories = Layer.mergeAll(environmentRepositoryLayer, peerLinkRepositoryLayer).pipe(
+    Layer.provideMerge(databaseLayer),
+  );
   const testLayer = peerLinksLayer.pipe(
     Layer.provideMerge(Layer.succeed(PeerLinkClient, world.client)),
     Layer.provideMerge(repositories),
@@ -192,47 +189,24 @@ const addEnvironment = (
     });
   });
 
-/** Sets a pair by hand at `access`; `null` hands it back to tags, so with none it is not linked. */
 const setPair = (
   sourceEnvironmentId: string,
   targetEnvironmentId: string,
   access: McpAccess | null,
 ) =>
   EnvironmentPeerLinks.use((links) =>
-    links.set({
-      sourceEnvironmentId,
-      targetEnvironmentId,
-      setting: access === null ? { _tag: "FromTags" } : { _tag: "Manual", access },
-    }),
-  );
-
-/** Sets a pair by hand not to link, whatever tags the two share. */
-const setPairOff = (sourceEnvironmentId: string, targetEnvironmentId: string) =>
-  EnvironmentPeerLinks.use((links) =>
-    links.set({
-      sourceEnvironmentId,
-      targetEnvironmentId,
-      setting: { _tag: "Manual", access: null },
-    }),
-  );
-
-const setTags = (environmentId: string, tags: ReadonlyArray<string>) =>
-  EnvironmentPeerLinks.use((links) => links.setTags({ environmentId, tags }));
-
-const setTagAccess = (name: string, access: McpAccess) =>
-  EnvironmentPeerLinks.use((links) => links.setTagAccess({ name, access }));
-
-/** What the source environment holds, by target: the access of each link. */
-const linksOf = (world: World, source: string) =>
-  Object.fromEntries(
-    [...world.environment(source).links.values()].map((link) => [link.environmentId, link.access]),
+    links.set({ sourceEnvironmentId, targetEnvironmentId, access }),
   );
 
 const reconcile = EnvironmentPeerLinks.use((links) => links.reconcile);
 
 const pairStatus = (source: string, target: string) =>
-  EnvironmentPeerLinks.use((links) => links.list(source)).pipe(
-    Effect.map((pairs) => pairs.find((pair) => pair.targetEnvironmentId === target)),
+  EnvironmentPeerLinks.use((links) => links.list).pipe(
+    Effect.map((pairs) =>
+      pairs.find(
+        (pair) => pair.sourceEnvironmentId === source && pair.targetEnvironmentId === target,
+      ),
+    ),
   );
 
 describe("pair selection", () => {
@@ -268,7 +242,7 @@ describe("pair selection", () => {
         yield* reconcile;
 
         expect(world.linkCalls).toEqual([]);
-        expect(yield* EnvironmentPeerLinks.use((links) => links.list("alpha"))).toEqual([]);
+        expect(yield* EnvironmentPeerLinks.use((links) => links.list)).toEqual([]);
       }),
     ));
 
@@ -293,198 +267,6 @@ describe("pair selection", () => {
         const error = yield* Effect.flip(setPair("alpha", "alpha", "read-only"));
 
         expect(error).toMatchObject({ message: "An environment cannot link itself" });
-      }),
-    ));
-});
-
-describe("pairs from tags", () => {
-  it("starts a new tag at read-only", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-
-        const tags = yield* setTags("alpha", ["team"]);
-
-        expect(tags).toEqual([{ name: "team", access: "read-only", environmentIds: ["alpha"] }]);
-      }),
-    ));
-
-  it("links environments sharing a tag both ways at the tag's access", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* addEnvironment(world, "gamma");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* setTags("gamma", ["other"]);
-        yield* setTagAccess("team", "auto");
-
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ beta: "auto" });
-        expect(linksOf(world, "beta")).toEqual({ alpha: "auto" });
-        expect(linksOf(world, "gamma")).toEqual({});
-        expect(yield* pairStatus("alpha", "beta")).toMatchObject({
-          access: "auto",
-          manual: false,
-          tags: ["team"],
-          tagAccess: "auto",
-        });
-      }),
-    ));
-
-  it("links at the highest access among the tags two environments share", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["low", "high", "mid"]);
-        yield* setTags("beta", ["low", "high", "mid"]);
-        yield* setTagAccess("high", "full-access");
-        yield* setTagAccess("mid", "approval-required");
-
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ beta: "full-access" });
-        expect(linksOf(world, "beta")).toEqual({ alpha: "full-access" });
-        expect((yield* pairStatus("alpha", "beta"))?.tags).toEqual(["high", "low", "mid"]);
-      }),
-    ));
-
-  it("links again at a tag's changed access", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* reconcile;
-
-        yield* setTagAccess("team", "auto-accept-edits");
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ beta: "auto-accept-edits" });
-        expect(linksOf(world, "beta")).toEqual({ alpha: "auto-accept-edits" });
-      }),
-    ));
-
-  it("lets a pair set by hand override its direction's tag access", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* setTagAccess("team", "full-access");
-        yield* setPair("alpha", "beta", "read-only");
-
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ beta: "read-only" });
-        expect(linksOf(world, "beta")).toEqual({ alpha: "full-access" });
-        expect(yield* pairStatus("alpha", "beta")).toMatchObject({
-          access: "read-only",
-          manual: true,
-          tags: ["team"],
-          tagAccess: "full-access",
-        });
-      }),
-    ));
-
-  it("keeps a pair set by hand not to link unlinked, whatever tags the two share", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* reconcile;
-
-        yield* setPairOff("alpha", "beta");
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({});
-        expect(linksOf(world, "beta")).toEqual({ alpha: "read-only" });
-        expect(yield* pairStatus("alpha", "beta")).toMatchObject({
-          access: null,
-          manual: true,
-          tags: ["team"],
-        });
-      }),
-    ));
-
-  it("links by tags again once a pair set by hand is handed back", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* setPairOff("alpha", "beta");
-        yield* reconcile;
-
-        yield* setPair("alpha", "beta", null);
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ beta: "read-only" });
-        expect(yield* pairStatus("alpha", "beta")).toMatchObject({ manual: false });
-      }),
-    ));
-
-  it("unlinks the pairs a tag produced once an environment no longer carries it", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* addEnvironment(world, "gamma");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* setTags("gamma", ["team"]);
-        yield* reconcile;
-
-        yield* setTags("beta", []);
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({ gamma: "read-only" });
-        expect(linksOf(world, "beta")).toEqual({});
-        expect(linksOf(world, "gamma")).toEqual({ alpha: "read-only" });
-        expect(yield* pairStatus("alpha", "beta")).toBeUndefined();
-      }),
-    ));
-
-  it("unlinks the pairs of a removed tag, except those set by hand", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha");
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-        yield* setPair("alpha", "beta", "read-only");
-        yield* reconcile;
-
-        const tags = yield* EnvironmentPeerLinks.use((links) => links.deleteTag("team"));
-        yield* reconcile;
-
-        expect(tags).toEqual([]);
-        expect(linksOf(world, "alpha")).toEqual({ beta: "read-only" });
-        expect(linksOf(world, "beta")).toEqual({});
-      }),
-    ));
-
-  it("pairs a paused environment's tags like any other, linking it once it resumes", () =>
-    run((world) =>
-      Effect.gen(function* () {
-        yield* addEnvironment(world, "alpha", { enabled: false });
-        yield* addEnvironment(world, "beta");
-        yield* setTags("alpha", ["team"]);
-        yield* setTags("beta", ["team"]);
-
-        yield* reconcile;
-
-        expect(linksOf(world, "alpha")).toEqual({});
-        expect(linksOf(world, "beta")).toEqual({});
-        expect(yield* pairStatus("alpha", "beta")).toMatchObject({ access: "read-only" });
       }),
     ));
 });
