@@ -10,6 +10,7 @@
     "package:runtime": "sh packaging/runtime/prepare.sh",
     "screenshots": "pnpm --filter @t3code-gateway/screenshots capture",
     "screenshots:install": "pnpm --filter @t3code-gateway/screenshots install:chromium",
+    "test": "pnpm --filter \"@t3code-gateway/*\" --filter \"!@t3code-gateway/gateway\" --if-present run test",
     "typecheck": "pnpm --filter \"@t3code-gateway/*\" --filter \"!@t3code-gateway/gateway\" run typecheck",
     "lint": "vp lint --report-unused-disable-directives",
     "fmt": "vp fmt",
