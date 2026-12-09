@@ -1,9 +1,4 @@
-import { McpAccess } from "@t3code-gateway/contracts/schemas";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -11,10 +6,8 @@ import {
   type CallToolResult,
   ErrorCode,
   ListToolsRequestSchema,
-  McpError,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -32,14 +25,22 @@ import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-re
 import { joinBaseUrl } from "../environments/urls.ts";
 import { GATEWAY_VERSION } from "../version.ts";
 import type { McpCaller } from "./grants.ts";
-import { McpUpstreamCredentials } from "./upstream-credentials.ts";
+import {
+  failureMessage,
+  McpRelayError,
+  McpUpstreamClients,
+  RelayRpcError,
+  relayError,
+  UPSTREAM_TOOL_DISCOVERY_TIMEOUT_MS,
+  upstreamClientKey,
+} from "./upstream-clients.ts";
+
+export { McpRelayError } from "./upstream-clients.ts";
 
 const ENVIRONMENT_ARGUMENT = "environment";
-const MCP_ACCESS_LEVELS = McpAccess.literals;
 const LIST_ENVIRONMENTS_TOOL = "gateway_list_environments";
 const TOOL_CACHE_REVALIDATE_MS = 24 * 60 * 60 * 1_000;
 const TOOL_CACHE_UNAVAILABLE_RETRY_MS = 5 * 60 * 1_000;
-const UPSTREAM_TOOL_DISCOVERY_TIMEOUT_MS = 10_000;
 // `t3_thread_wait` holds a call open for as long as the agent asks; the agent's own client bounds it.
 const UPSTREAM_CALL_TIMEOUT_MS = 60 * 60 * 1_000;
 
@@ -131,63 +132,10 @@ const INSTRUCTIONS = [
   `\`${LIST_ENVIRONMENTS_TOOL}\` lists the environments this connection reaches.`,
 ].join(" ");
 
-/**
- * A JSON-RPC error for the relay client. The SDK server sends `code` and
- * `message` as they are; `McpError` would prefix its message a second time.
- */
-class RelayRpcError extends Error {
-  readonly code: number;
-  readonly data: unknown;
-
-  constructor(code: number, message: string, data?: unknown) {
-    super(message);
-    this.code = code;
-    this.data = data;
-  }
-}
-
-/** Passes an environment's JSON-RPC error on without the prefix its `McpError` added. */
-const fromUpstream = (error: McpError) =>
-  new RelayRpcError(error.code, error.message.replace(/^MCP error -?\d+: /, ""), error.data);
-
-export class McpRelayError extends Schema.TaggedError<McpRelayError>()("McpRelayError", {
-  message: Schema.String,
-}) {}
-
-const relayError = (cause: unknown, fallback: string) =>
-  new McpRelayError({ message: cause instanceof Error ? cause.message : fallback });
-
-/** The message of an Effect failure, for an MCP reply. */
-const failureMessage = (cause: Cause.Cause<{ readonly message: string }>) =>
-  Option.match(Cause.findErrorOption(cause), {
-    onNone: () => "The gateway failed to reach the environment",
-    onSome: (error) => error.message,
-  });
-
 const toolError = (message: string): CallToolResult => ({
   content: [{ type: "text", text: message }],
   isError: true,
 });
-
-/** Session expiry and token rejection end an upstream client; anything else is the call's own outcome. */
-const isStaleConnection = (error: unknown) =>
-  error instanceof StreamableHTTPError && (error.code === 401 || error.code === 404);
-
-const clientKey = (environment: EnvironmentRow, access: McpAccess) =>
-  `${environment.environmentId}\u0000${environment.endpoint}\u0000${access}`;
-
-/** A shared upstream client; an evicted one closes once its last call finishes. */
-interface PooledClient {
-  readonly client: Promise<Client>;
-  inFlight: number;
-  evicted: boolean;
-}
-
-const closeIfIdle = (pooled: PooledClient) => {
-  if (pooled.evicted && pooled.inFlight === 0) {
-    void pooled.client.then((connected) => connected.close()).catch(() => undefined);
-  }
-};
 
 interface CachedTools {
   readonly tools: ReadonlyArray<Tool>;
@@ -244,146 +192,31 @@ export class McpRelay extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const environments = yield* EnvironmentRepository;
-  const credentials = yield* McpUpstreamCredentials;
+  const upstreams = yield* McpUpstreamClients;
   const httpClient = yield* HttpClient.HttpClient;
-  const upstreamClients = new Map<string, PooledClient>();
   const toolCache = new Map<string, CachedTools>();
   const context = yield* Effect.context<never>();
   const run = Effect.runPromiseWith(context);
   const runExit = Effect.runPromiseExitWith(context);
-
-  const runToken = async (effect: Effect.Effect<string, { readonly message: string }>) => {
-    const exit = await runExit(effect);
-    if (Exit.isSuccess(exit)) {
-      return exit.value;
-    }
-    throw new Error(failureMessage(exit.cause));
-  };
-
-  const connect = async (environment: EnvironmentRow, access: McpAccess) => {
-    let connecting = true;
-    const transport = new StreamableHTTPClientTransport(
-      new URL(joinBaseUrl(environment.endpoint, "/mcp")),
-      {
-        // Asks for the token on every request, so rotation needs no reconnect.
-        fetch: async (url, init) => {
-          const token = await runToken(credentials.ensure(environment.environmentId, access));
-          const headers = new Headers(init?.headers);
-          headers.set("authorization", `Bearer ${token}`);
-          const requestInit: RequestInit = { ...init, headers };
-          if (connecting) {
-            const signals = [AbortSignal.timeout(UPSTREAM_TOOL_DISCOVERY_TIMEOUT_MS)];
-            if (init?.signal != null) {
-              signals.push(init.signal);
-            }
-            requestInit.signal = AbortSignal.any(signals);
-          }
-          // @effect-diagnostics-next-line globalFetch:off -- the SDK transport takes a fetch function.
-          const response = await fetch(url, requestInit);
-          if (response.status === 401) {
-            await run(
-              credentials
-                .invalidate(environment.environmentId, access, token)
-                .pipe(Effect.catch(() => Effect.void)),
-            );
-          }
-          return response;
-        },
-      },
-    );
-    const client = new Client({ name: "t3code-gateway", version: GATEWAY_VERSION });
-    // The SDK's own transport declares `sessionId?: string`, which `exactOptionalPropertyTypes` rejects for `Transport`.
-    try {
-      await client.connect(transport as Transport);
-    } finally {
-      connecting = false;
-    }
-    return client;
-  };
-
-  // Eviction leaves other callers' calls running: closing the client would cancel them all.
-  const evict = (key: string, pooled: PooledClient) => {
-    if (upstreamClients.get(key) === pooled) {
-      upstreamClients.delete(key);
-    }
-    pooled.evicted = true;
-    closeIfIdle(pooled);
-  };
-
-  const pooledClient = (key: string, environment: EnvironmentRow, access: McpAccess) => {
-    const existing = upstreamClients.get(key);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const pooled: PooledClient = {
-      client: connect(environment, access),
-      inFlight: 0,
-      evicted: false,
-    };
-    // A failed connect must not stay pooled, or every later call fails with its error.
-    pooled.client.catch(() => evict(key, pooled));
-    upstreamClients.set(key, pooled);
-    return pooled;
-  };
+  const withUpstream = upstreams.use;
 
   /** Drops state for environments that were removed, disabled or moved to another endpoint. */
-  const pruneUpstreams = (rows: ReadonlyArray<EnvironmentRow>) => {
-    const live = new Set(
-      rows
-        .filter((row) => row.enabled && row.mcpEnabled)
-        .flatMap((row) => MCP_ACCESS_LEVELS.map((access) => clientKey(row, access))),
-    );
-    for (const [key, pooled] of upstreamClients) {
-      if (!live.has(key)) {
-        evict(key, pooled);
-      }
-    }
-    for (const key of toolCache.keys()) {
-      if (!live.has(key)) {
-        toolCache.delete(key);
-      }
-    }
-  };
-
-  /** Runs `use` on a pooled client; a stale session or rejected token reconnects once. */
-  const withUpstream = <A>(
-    environment: EnvironmentRow,
-    access: McpAccess,
-    use: (client: Client) => Promise<A>,
-  ) =>
-    Effect.tryPromise({
-      try: async () => {
-        const key = clientKey(environment, access);
-        for (let attempt = 0; ; attempt++) {
-          const pooled = pooledClient(key, environment, access);
-          pooled.inFlight++;
-          try {
-            return await use(await pooled.client);
-          } catch (error) {
-            // A tool error is the call's outcome; anything else may have broken the client.
-            if (!(error instanceof McpError) || error.code === ErrorCode.ConnectionClosed) {
-              evict(key, pooled);
+  const pruneUpstreams = (rows: ReadonlyArray<EnvironmentRow>) =>
+    upstreams.prune(rows).pipe(
+      Effect.tap((live) =>
+        Effect.sync(() => {
+          for (const key of toolCache.keys()) {
+            if (!live.has(key)) {
+              toolCache.delete(key);
             }
-            // The environment never ran a call it answered 401 or 404 to, so retrying is safe.
-            if (attempt === 0 && isStaleConnection(error)) {
-              continue;
-            }
-            throw error;
-          } finally {
-            pooled.inFlight--;
-            closeIfIdle(pooled);
           }
-        }
-      },
-      catch: (cause) =>
-        cause instanceof McpError
-          ? fromUpstream(cause)
-          : relayError(cause, "The environment did not answer"),
-    });
+        }),
+      ),
+    );
 
   const callerEnvironments = (caller: McpCaller) =>
     environments.listEnvironments.pipe(
-      Effect.tap((rows) => Effect.sync(() => pruneUpstreams(rows))),
+      Effect.tap(pruneUpstreams),
       Effect.map((rows) =>
         rows.filter(
           (row) =>
@@ -452,7 +285,7 @@ export const make = Effect.gen(function* () {
   const environmentTools = (environment: EnvironmentRow, access: McpAccess) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const cacheKey = clientKey(environment, access);
+      const cacheKey = upstreamClientKey(environment, access);
       let cached = toolCache.get(cacheKey);
       if (cached === undefined) {
         cached = {
@@ -570,8 +403,12 @@ export const make = Effect.gen(function* () {
     });
 
   /** Runs an Effect from an SDK handler, rethrowing MCP errors so their codes reach the client. */
-  const runHandler = async <A>(effect: Effect.Effect<A, RelayRpcError | McpRelayError>) => {
-    const exit = await runExit(effect);
+  const runHandler = async <A>(
+    effect: Effect.Effect<A, RelayRpcError | McpRelayError>,
+    signal?: AbortSignal,
+  ) => {
+    // A dropped request ends its call, so a waiting `gateway_yield` stops waiting.
+    const exit = await runExit(effect, signal === undefined ? undefined : { signal });
     if (Exit.isSuccess(exit)) {
       return exit.value;
     }
@@ -591,7 +428,10 @@ export const make = Effect.gen(function* () {
       runHandler(listTools(caller).pipe(Effect.map((tools) => ({ tools })))),
     );
     server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
-      runHandler(callTool(caller, request.params.name, request.params.arguments, extra.signal)),
+      runHandler(
+        callTool(caller, request.params.name, request.params.arguments, extra.signal),
+        extra.signal,
+      ),
     );
     return server;
   };
@@ -650,16 +490,6 @@ export const make = Effect.gen(function* () {
       );
       return HttpServerResponse.text(detail, { status: response.status });
     });
-
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(() =>
-      Promise.allSettled(
-        [...upstreamClients.values()].map((pooled) =>
-          pooled.client.then((connected) => connected.close()),
-        ),
-      ),
-    ),
-  );
 
   return McpRelay.of({ handle, uploadAttachment });
 });
