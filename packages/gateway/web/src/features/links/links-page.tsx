@@ -12,7 +12,6 @@ import { TableToolbar } from "../../components/table-toolbar.tsx";
 import {
   Select,
   SelectItem,
-  SelectItemText,
   SelectPopup,
   SelectTrigger,
   SelectValue,
@@ -271,7 +270,11 @@ function LinkCell({
           aria-label={`${source.label} links ${target.label}`}
           size="xs"
           variant={value === NOT_LINKED ? "ghost" : "default"}
-          className={cn("w-full", value === NOT_LINKED && "text-muted-foreground")}
+          className={cn(
+            "w-full min-w-0",
+            value === NOT_LINKED &&
+              "[&_[data-slot=select-icon]]:opacity-0 focus-visible:[&_[data-slot=select-icon]]:opacity-100 hover:[&_[data-slot=select-icon]]:opacity-100",
+          )}
         >
           {status === undefined ? null : (
             <span className={cn("size-1.5 shrink-0 rounded-full", toneDot[status.tone])} />
@@ -280,11 +283,11 @@ function LinkCell({
         </SelectTrigger>
         <SelectPopup className="w-72">
           <SelectItem value={NOT_LINKED}>
-            <SelectItemText className="block text-xs font-medium">Not linked</SelectItemText>
+            <span className="block text-xs font-medium">Not linked</span>
           </SelectItem>
           {MCP_ACCESS_OPTIONS.map((option) => (
             <SelectItem key={option.access} value={option.access}>
-              <SelectItemText className="block text-xs font-medium">{option.title}</SelectItemText>
+              <span className="block text-xs font-medium">{option.title}</span>
               <span className="block text-xs leading-snug text-muted-foreground">
                 {option.description}
               </span>

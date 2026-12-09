@@ -497,10 +497,8 @@ function T3CodeUpdatesDialog({
                     </p>
                   </div>
                   <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={updateChannel}
-                    onValueChange={(value) => {
+                    value={[updateChannel]}
+                    onValueChange={([value]) => {
                       if (value === "stable" || value === "nightly") {
                         saveDraft(value, autoUpdate, autoGc, keepRecent);
                       }
