@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { AuthService } from "../auth/service.ts";
+import type { SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import { EnvironmentService } from "../environments/service.ts";
 import { McpGrants } from "../mcp/grants.ts";
@@ -41,6 +42,13 @@ const environmentRpcDatabaseErrors = {
 const environmentRpcErrors = {
   EnvironmentFailure: (error: EnvironmentFailure) => Effect.fail(error),
   ...environmentRpcDatabaseErrors,
+};
+
+/** For operations that read or store an environment's encrypted admin token. */
+const environmentRpcTokenErrors = {
+  ...environmentRpcErrors,
+  SecretEncryptionError: (error: SecretEncryptionError) =>
+    Effect.fail(new EnvironmentFailure({ message: error.message, status: 500 })),
 };
 
 const mcpRpcDatabaseErrors = {
@@ -71,7 +79,11 @@ export const layer = GatewayRpcs.toLayer(
         Effect.gen(function* () {
           const { sessionToken } = yield* GatewayRequestContext;
           return yield* auth.currentUser(sessionToken);
-        }).pipe(Effect.orDie),
+        }).pipe(
+          Effect.catchTag("DatabaseError", (error) =>
+            Effect.fail(new AuthFailure({ message: error.message })),
+          ),
+        ),
 
       "gateway.auth.changePassword": (payload: ChangePasswordRequest) =>
         Effect.gen(function* () {
@@ -81,20 +93,21 @@ export const layer = GatewayRpcs.toLayer(
           Effect.catchTags({
             AuthFailure: (error) => Effect.fail(error),
             DatabaseError: (error) => Effect.fail(new AuthFailure({ message: error.message })),
+            GatewayCryptoError: (error) => Effect.fail(new AuthFailure({ message: error.message })),
           }),
         ),
 
-      "gateway.status": () => buildGatewayStatus().pipe(Effect.orDie),
+      "gateway.status": () => buildGatewayStatus(),
 
       "gateway.t3codeWeb.settings.update": (payload) =>
         t3codeWeb.updateSettings(payload).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
       "gateway.t3codeWeb.updates.check": (payload) =>
         t3codeWeb.checkForUpdates(payload.channel).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
@@ -105,31 +118,31 @@ export const layer = GatewayRpcs.toLayer(
 
       "gateway.t3codeWeb.releases.install": (payload) =>
         t3codeWeb.installRelease(payload.channel, payload.version).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
       "gateway.t3codeWeb.versions.activate": (payload) =>
         t3codeWeb.activateVersion(payload.channel, payload.version).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
       "gateway.t3codeWeb.versions.remove": (payload) =>
         t3codeWeb.removeVersion(payload.channel, payload.version).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
       "gateway.t3codeWeb.versions.pin": (payload) =>
         t3codeWeb.setVersionPin(payload.channel, payload.version).pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
       "gateway.t3codeWeb.versions.gc": () =>
         t3codeWeb.garbageCollect.pipe(
-          Effect.flatMap(() => buildGatewayStatus().pipe(Effect.orDie)),
+          Effect.flatMap(() => buildGatewayStatus()),
           Effect.catchTag("T3CodeWebFailure", (error) => Effect.fail(error)),
         ),
 
@@ -152,14 +165,14 @@ export const layer = GatewayRpcs.toLayer(
           const created = yield* environments.create(payload);
           yield* traefik.reconcile();
           return created;
-        }).pipe(Effect.catchTags(environmentRpcErrors)),
+        }).pipe(Effect.catchTags(environmentRpcTokenErrors)),
 
       "gateway.environments.update": (payload: UpdateEnvironmentPayload) =>
         Effect.gen(function* () {
           const updated = yield* environments.update(payload.environmentId, payload.input);
           yield* traefik.reconcile();
           return updated;
-        }).pipe(Effect.catchTags(environmentRpcErrors)),
+        }).pipe(Effect.catchTags(environmentRpcTokenErrors)),
 
       "gateway.environments.delete": (payload: EnvironmentIdPayload) =>
         Effect.gen(function* () {
@@ -175,17 +188,17 @@ export const layer = GatewayRpcs.toLayer(
       "gateway.environments.pairingLink": (payload: CreateEnvironmentPairingLinkPayload) =>
         environments
           .createPairingLink(payload.environmentId, payload.input)
-          .pipe(Effect.catchTags(environmentRpcErrors)),
+          .pipe(Effect.catchTags(environmentRpcTokenErrors)),
 
       "gateway.environments.t3codePairing": (payload: CreateT3CodePairingPayload) =>
         environments
           .createT3CodePairing(payload.environmentId, payload.input)
-          .pipe(Effect.catchTags(environmentRpcErrors)),
+          .pipe(Effect.catchTags(environmentRpcTokenErrors)),
 
       "gateway.environments.clients.revoke": (payload: RevokeEnvironmentClientPayload) =>
         environments
           .revokeClient(payload.environmentId, payload.sessionId)
-          .pipe(Effect.catchTags(environmentRpcErrors)),
+          .pipe(Effect.catchTags(environmentRpcTokenErrors)),
 
       "gateway.traefik.config": () => traefik.getConfig(),
 

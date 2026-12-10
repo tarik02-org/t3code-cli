@@ -10,9 +10,9 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { GatewayCrypto } from "../crypto/gateway-crypto.ts";
+import { GatewayCrypto, type GatewayCryptoError } from "../crypto/gateway-crypto.ts";
 import { AuthRepository } from "../db/auth-repository.ts";
-import { DatabaseError } from "../db/errors.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import { DEFAULT_ADMIN_USERNAME, SESSION_TTL_MS } from "./constants.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 
@@ -29,11 +29,11 @@ export interface LoginResult {
 export class AuthService extends Context.Service<
   AuthService,
   {
-    readonly bootstrapFirstUser: () => Effect.Effect<void, DatabaseError>;
+    readonly bootstrapFirstUser: () => Effect.Effect<void, DatabaseError | GatewayCryptoError>;
     readonly login: (
       username: string,
       password: string,
-    ) => Effect.Effect<LoginResult, AuthFailure | DatabaseError>;
+    ) => Effect.Effect<LoginResult, AuthFailure | DatabaseError | GatewayCryptoError>;
     readonly logout: (sessionToken: string | undefined) => Effect.Effect<void, DatabaseError>;
     readonly currentUser: (
       sessionToken: string | undefined,
@@ -42,7 +42,7 @@ export class AuthService extends Context.Service<
       sessionToken: string | undefined,
       currentPassword: string,
       nextPassword: string,
-    ) => Effect.Effect<void, AuthFailure | DatabaseError>;
+    ) => Effect.Effect<void, AuthFailure | DatabaseError | GatewayCryptoError>;
   }
 >()("@t3code-gateway/server/auth/service/AuthService") {}
 
@@ -80,14 +80,7 @@ const makeAuthService = Effect.gen(function* () {
       yield* Console.log(
         `Created initial gateway user "${DEFAULT_ADMIN_USERNAME}" with generated password: ${generatedPassword}`,
       );
-    }).pipe(
-      Effect.catchTags({
-        GatewayCryptoError: (error) =>
-          Effect.fail(
-            new DatabaseError({ operation: "authUser", reason: "unknown", cause: error }),
-          ),
-      }),
-    );
+    });
 
   const hashSessionTokenLocal = (token: string) =>
     Effect.gen(function* () {
@@ -161,11 +154,7 @@ const makeAuthService = Effect.gen(function* () {
         user: toAuthenticatedUser(row),
         sessionToken,
       };
-    }).pipe(
-      Effect.catchTags({
-        GatewayCryptoError: (error) => Effect.fail(new AuthFailure({ message: error.message })),
-      }),
-    );
+    });
 
   const logout = (sessionToken: string | undefined) =>
     Effect.gen(function* () {
@@ -217,11 +206,7 @@ const makeAuthService = Effect.gen(function* () {
           yield* authRepository.deleteOtherUserSessions(user.id, currentSessionId);
         }
       }
-    }).pipe(
-      Effect.catchTags({
-        GatewayCryptoError: (error) => Effect.fail(new AuthFailure({ message: error.message })),
-      }),
-    );
+    });
 
   return AuthService.of({
     bootstrapFirstUser,

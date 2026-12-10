@@ -29,6 +29,16 @@ const internalFailure = (message: string) =>
     Effect.map((response) => HttpServerResponse.setStatus(response, 500)),
   );
 
+const badRequest = (message: string) =>
+  HttpServerResponse.json({ error: message }).pipe(
+    Effect.map((response) => HttpServerResponse.setStatus(response, 400)),
+  );
+
+const requestBodyErrors = {
+  SchemaError: () => badRequest("Invalid request body"),
+  HttpServerError: () => badRequest("Unreadable request body"),
+};
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
@@ -36,7 +46,7 @@ export const layer = Layer.effectDiscard(
 
     yield* router.add("POST", "/api/gateway/auth/login", (request) =>
       Effect.gen(function* () {
-        const payload = yield* HttpServerRequest.schemaBodyJson(LoginRequest).pipe(Effect.orDie);
+        const payload = yield* HttpServerRequest.schemaBodyJson(LoginRequest);
         const result = yield* auth.login(payload.username, payload.password);
         const response = yield* HttpServerResponse.json({
           user: result.user,
@@ -51,6 +61,8 @@ export const layer = Layer.effectDiscard(
         Effect.catchTags({
           AuthFailure: (error) => authFailure(error.message),
           DatabaseError: (error) => internalFailure(error.message),
+          GatewayCryptoError: (error) => internalFailure(error.message),
+          ...requestBodyErrors,
         }),
       ),
     );
@@ -83,9 +95,7 @@ export const layer = Layer.effectDiscard(
 
     yield* router.add("POST", "/api/gateway/auth/change-password", (request) =>
       Effect.gen(function* () {
-        const payload = yield* HttpServerRequest.schemaBodyJson(ChangePasswordRequest).pipe(
-          Effect.orDie,
-        );
+        const payload = yield* HttpServerRequest.schemaBodyJson(ChangePasswordRequest);
         yield* auth.changePassword(
           readSessionToken(request.cookies),
           payload.currentPassword,
@@ -96,15 +106,17 @@ export const layer = Layer.effectDiscard(
         Effect.catchTags({
           AuthFailure: (error) => authFailure(error.message),
           DatabaseError: (error) => internalFailure(error.message),
+          GatewayCryptoError: (error) => internalFailure(error.message),
+          ...requestBodyErrors,
         }),
       ),
     );
 
     yield* router.add("GET", "/api/gateway/status", () =>
       Effect.gen(function* () {
-        const status = yield* buildGatewayStatus().pipe(Effect.orDie);
+        const status = yield* buildGatewayStatus();
         return yield* HttpServerResponse.json(status satisfies GatewayStatus);
-      }),
+      }).pipe(Effect.catchTag("T3CodeWebFailure", (error) => internalFailure(error.message))),
     );
   }),
 );
