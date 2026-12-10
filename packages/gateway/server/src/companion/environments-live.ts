@@ -197,7 +197,10 @@ export const make = Effect.gen(function* () {
       Effect.andThen(Effect.fail(failure.error)),
     );
 
-  const run = <A, E extends CompanionEnvironmentCause>(row: EnvironmentRow, effect: Effect.Effect<A, E, InEnvironment>) =>
+  const run = <A, E extends CompanionEnvironmentCause>(
+    row: EnvironmentRow,
+    effect: Effect.Effect<A, E, InEnvironment>,
+  ) =>
     Effect.gen(function* () {
       const current = yield* connection(row);
       return yield* Effect.gen(function* () {
@@ -217,7 +220,10 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.catch(settleFailure(row, current)));
     });
 
-  const runStream = <A, E extends CompanionEnvironmentCause>(row: EnvironmentRow, stream: Stream.Stream<A, E, InEnvironment>) =>
+  const runStream = <A, E extends CompanionEnvironmentCause>(
+    row: EnvironmentRow,
+    stream: Stream.Stream<A, E, InEnvironment>,
+  ) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const current = yield* connection(row);
@@ -231,9 +237,7 @@ export const make = Effect.gen(function* () {
         );
         const inEnvironment = connected.registry.runStream(connected.environmentId, stream).pipe(
           Stream.provideContext(connected.context),
-          Stream.mapError((error) =>
-            environmentError(row.environmentId, describe(error), error),
-          ),
+          Stream.mapError((error) => environmentError(row.environmentId, describe(error), error)),
         );
         return Stream.merge(
           inEnvironment,

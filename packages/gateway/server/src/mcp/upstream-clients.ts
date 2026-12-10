@@ -130,16 +130,17 @@ export const make = Effect.gen(function* () {
           const response = await fetch(url, requestInit);
           if (response.status === 401) {
             await run(
-              credentials
-                .invalidate(environment.environmentId, access, token)
-                .pipe(
-                  // The 401 reaches the caller either way; a token left stored is rejected and dropped next time.
-                  Effect.catchTag("DatabaseError", (error) =>
-                    Effect.logWarning("Could not invalidate a rejected MCP token").pipe(
-                      Effect.annotateLogs({ environmentId: environment.environmentId, reason: error.message }),
-                    ),
+              credentials.invalidate(environment.environmentId, access, token).pipe(
+                // The 401 reaches the caller either way; a token left stored is rejected and dropped next time.
+                Effect.catchTag("DatabaseError", (error) =>
+                  Effect.logWarning("Could not invalidate a rejected MCP token").pipe(
+                    Effect.annotateLogs({
+                      environmentId: environment.environmentId,
+                      reason: error.message,
+                    }),
                   ),
                 ),
+              ),
             );
           }
           return response;
