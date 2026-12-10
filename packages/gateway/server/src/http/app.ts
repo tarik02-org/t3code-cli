@@ -73,7 +73,15 @@ const foundationLayer = Layer.mergeAll(
   NodeServices.layer,
 );
 
-const databaseLiveLayer = gatewayDatabaseLayer.pipe(Layer.provide(foundationLayer));
+// Services read their tables while their layers are built, so the schema is migrated first.
+const databaseLiveLayer = Layer.effect(
+  GatewayDatabase,
+  Effect.gen(function* () {
+    const database = yield* GatewayDatabase;
+    yield* database.runMigrations;
+    return database;
+  }),
+).pipe(Layer.provide(gatewayDatabaseLayer), Layer.provide(foundationLayer));
 
 const authRepositoryLiveLayer = authRepositoryLayer.pipe(Layer.provide(databaseLiveLayer));
 
@@ -189,8 +197,6 @@ const traefikLiveLayer = traefikReconcilerLayer.pipe(
 
 const bootstrapLayer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const database = yield* GatewayDatabase;
-    yield* database.runMigrations;
     const t3codeWeb = yield* T3CodeWebService;
     yield* t3codeWeb.initialize;
     yield* t3codeWeb.runAutomaticUpdate.pipe(
