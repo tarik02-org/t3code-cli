@@ -21,6 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { configLayer } from "../config.ts";
 import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
+import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
 import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
 import {
   EnvironmentRepository,
@@ -28,6 +29,7 @@ import {
 } from "../db/environment-repository.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { make as makeCompanionFollows } from "./follows.ts";
+import { CompanionInbox, make as makeCompanionInbox } from "./inbox.ts";
 import { wakeMessage } from "./yield.ts";
 
 const at = (ms: number) => DateTime.makeUnsafe(ms);
@@ -115,7 +117,11 @@ const shell = (id: string, overrides: Partial<OrchestrationV2ThreadShell>) =>
     ...overrides,
   });
 
-const database = Layer.mergeAll(companionFollowRepositoryLayer, environmentRepositoryLayer).pipe(
+const database = Layer.mergeAll(
+  companionFollowRepositoryLayer,
+  companionInboxRepositoryLayer,
+  environmentRepositoryLayer,
+).pipe(
   Layer.provideMerge(databaseLayer),
   Layer.provide(
     configLayer.pipe(
@@ -157,11 +163,37 @@ const addEnvironments = Effect.gen(function* () {
 const start = (environments: ReturnType<typeof makeEnvironments>) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const follows = yield* makeCompanionFollows.pipe(
+    const inbox = yield* makeCompanionInbox.pipe(
       Effect.provide(environments.layer),
       Scope.provide(scope),
     );
-    yield* Effect.forkIn(follows.run, scope);
+    const followsService = yield* makeCompanionFollows.pipe(
+      Effect.provide(environments.layer),
+      Effect.provideService(CompanionInbox, inbox),
+      Scope.provide(scope),
+    );
+    yield* Effect.forkIn(inbox.run, scope);
+    yield* Effect.forkIn(followsService.run, scope);
+    // Mirror `watcher.ts`, which dispatches shell stream events to both inbox and follows.
+    const follows = {
+      ...followsService,
+      snapshot: (environmentId: string, list: OrchestrationV2ThreadShellSnapshot) =>
+        inbox
+          .snapshot(environmentId, list)
+          .pipe(Effect.andThen(followsService.snapshot(environmentId, list))),
+      ingest: (environmentId: string, row: OrchestrationV2ThreadShell) =>
+        inbox
+          .ingest(environmentId, row)
+          .pipe(Effect.andThen(followsService.ingest(environmentId, row))),
+      forget: (environmentId: string, threadId: string) =>
+        inbox
+          .forget(environmentId, threadId)
+          .pipe(Effect.andThen(followsService.forget(environmentId, threadId))),
+      forgetEnvironment: (environmentId: string) =>
+        inbox
+          .forgetEnvironment(environmentId)
+          .pipe(Effect.andThen(followsService.forgetEnvironment(environmentId))),
+    };
     return { follows, stop: Scope.close(scope, Exit.void) };
   });
 

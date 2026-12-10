@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 import type * as SqlError from "effect/sql/SqlError";
@@ -21,8 +21,10 @@ import {
 type Row = typeof companionInboxNotices.$inferSelect;
 
 const UNDELIVERED_STATES: ReadonlyArray<InboxDeliveryState> = ["pending", "woken"];
+const TERMINAL_STATES: ReadonlyArray<InboxDeliveryState> = ["delivered", "expired"];
 
-export interface InboxNoticeRecord {
+/** Notice metadata without `payloadJson`, used by tick loops and routing checks. */
+export interface InboxNoticeHeader {
   readonly id: string;
   readonly recipient: ThreadRef;
   readonly source: InboxNoticeSource;
@@ -31,7 +33,6 @@ export interface InboxNoticeRecord {
   readonly kind: string;
   readonly dedupeKey: string | null;
   readonly coalesceKey: string | null;
-  readonly payloadJson: string;
   readonly access: McpAccess;
   readonly wakeMode: InboxWakeMode;
   readonly onSettled: InboxOnSettled;
@@ -43,6 +44,10 @@ export interface InboxNoticeRecord {
   readonly deliveredAt: string | null;
 }
 
+export interface InboxNoticeRecord extends InboxNoticeHeader {
+  readonly payloadJson: string;
+}
+
 export type NewInboxNoticeRecord = Omit<InboxNoticeRecord, "deliveryState" | "deliveredAt">;
 
 export interface EnqueueNoticeResult {
@@ -52,7 +57,36 @@ export interface EnqueueNoticeResult {
   readonly notice: InboxNoticeRecord;
 }
 
-const toRecord = (row: Row): InboxNoticeRecord => ({
+export interface UndeliveredSourceEntry {
+  readonly recipient: ThreadRef;
+  readonly sourceId: string;
+  readonly dedupeKey: string | null;
+}
+
+const headerColumns = {
+  id: companionInboxNotices.id,
+  recipientEnvironmentId: companionInboxNotices.recipientEnvironmentId,
+  recipientThreadId: companionInboxNotices.recipientThreadId,
+  source: companionInboxNotices.source,
+  sourceId: companionInboxNotices.sourceId,
+  sourceLabel: companionInboxNotices.sourceLabel,
+  kind: companionInboxNotices.kind,
+  dedupeKey: companionInboxNotices.dedupeKey,
+  coalesceKey: companionInboxNotices.coalesceKey,
+  access: companionInboxNotices.access,
+  wakeMode: companionInboxNotices.wakeMode,
+  onSettled: companionInboxNotices.onSettled,
+  deliveryState: companionInboxNotices.deliveryState,
+  requestId: companionInboxNotices.requestId,
+  availableAt: companionInboxNotices.availableAt,
+  createdAt: companionInboxNotices.createdAt,
+  expiresAt: companionInboxNotices.expiresAt,
+  deliveredAt: companionInboxNotices.deliveredAt,
+};
+
+type HeaderRow = Omit<Row, "payloadJson">;
+
+const toHeader = (row: HeaderRow): InboxNoticeHeader => ({
   id: row.id,
   recipient: { environmentId: row.recipientEnvironmentId, threadId: row.recipientThreadId },
   source: row.source,
@@ -61,7 +95,6 @@ const toRecord = (row: Row): InboxNoticeRecord => ({
   kind: row.kind,
   dedupeKey: row.dedupeKey,
   coalesceKey: row.coalesceKey,
-  payloadJson: row.payloadJson,
   access: row.access,
   wakeMode: row.wakeMode,
   onSettled: row.onSettled,
@@ -71,6 +104,11 @@ const toRecord = (row: Row): InboxNoticeRecord => ({
   createdAt: row.createdAt,
   expiresAt: row.expiresAt,
   deliveredAt: row.deliveredAt,
+});
+
+const toRecord = (row: Row): InboxNoticeRecord => ({
+  ...toHeader(row),
+  payloadJson: row.payloadJson,
 });
 
 const catchQuery = <A>(effect: Effect.Effect<A, EffectDrizzleQueryError | SqlError.SqlError>) =>
@@ -91,24 +129,44 @@ export class CompanionInboxRepository extends Context.Service<
       notice: NewInboxNoticeRecord,
       options?: { readonly consumeWebhookId?: string },
     ) => Effect.Effect<EnqueueNoticeResult, DatabaseError>;
-    readonly listUndelivered: Effect.Effect<ReadonlyArray<InboxNoticeRecord>, DatabaseError>;
-    readonly listUndeliveredForRecipient: (
+    readonly listUndeliveredHeaders: Effect.Effect<ReadonlyArray<InboxNoticeHeader>, DatabaseError>;
+    readonly listUndeliveredHeadersForRecipient: (
       recipient: ThreadRef,
-    ) => Effect.Effect<ReadonlyArray<InboxNoticeRecord>, DatabaseError>;
-    readonly listUndeliveredForSource: (
+    ) => Effect.Effect<ReadonlyArray<InboxNoticeHeader>, DatabaseError>;
+    readonly listUndeliveredHeadersForSource: (
       recipient: ThreadRef,
       sourceId: string,
-    ) => Effect.Effect<ReadonlyArray<InboxNoticeRecord>, DatabaseError>;
+    ) => Effect.Effect<ReadonlyArray<InboxNoticeHeader>, DatabaseError>;
+    readonly listUndeliveredEnvironmentIds: Effect.Effect<ReadonlyArray<string>, DatabaseError>;
+    readonly listUndeliveredBySourceAndKind: (
+      source: InboxNoticeSource,
+      kind: string,
+    ) => Effect.Effect<ReadonlyArray<UndeliveredSourceEntry>, DatabaseError>;
+    readonly loadPayloadsByIds: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, string>, DatabaseError>;
     readonly updateAvailableAt: (
       ids: ReadonlyArray<string>,
       availableAt: string,
     ) => Effect.Effect<void, DatabaseError>;
-    readonly markWoken: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
+    readonly updateAccessForSource: (
+      recipient: ThreadRef,
+      sourceId: string,
+      access: McpAccess,
+    ) => Effect.Effect<void, DatabaseError>;
+    readonly markWoken: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
     readonly markDelivered: (
       ids: ReadonlyArray<string>,
       deliveredAt: string,
-    ) => Effect.Effect<void, DatabaseError>;
-    readonly markExpired: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
+    ) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
+    readonly resetToPending: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
+    readonly resetWokenToPending: Effect.Effect<number, DatabaseError>;
+    readonly markExpired: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
+    readonly pruneTerminal: (olderThanIso: string) => Effect.Effect<number, DatabaseError>;
     readonly deleteByIds: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
     readonly deleteForRecipient: (recipient: ThreadRef) => Effect.Effect<void, DatabaseError>;
     readonly deleteUndeliveredForSource: (
@@ -185,7 +243,6 @@ export const make = Effect.gen(function* () {
                 eq(companionInboxNotices.recipientEnvironmentId, notice.recipient.environmentId),
                 eq(companionInboxNotices.recipientThreadId, notice.recipient.threadId),
                 eq(companionInboxNotices.sourceId, notice.sourceId),
-                eq(companionInboxNotices.kind, notice.kind),
                 eq(companionInboxNotices.coalesceKey, notice.coalesceKey),
                 inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
               ),
@@ -194,17 +251,23 @@ export const make = Effect.gen(function* () {
             .all();
           const existing = coalescedRows[0];
           if (existing !== undefined) {
+            // Keep the earliest batch anchor for follow notices so rapid turns don't postpone delivery indefinitely.
+            const availableAt =
+              notice.source === "follow" && existing.availableAt < notice.availableAt
+                ? existing.availableAt
+                : notice.availableAt;
             yield* executor
               .update(companionInboxNotices)
               .set({
                 sourceLabel: notice.sourceLabel,
                 kind: notice.kind,
+                dedupeKey: notice.dedupeKey,
                 payloadJson: notice.payloadJson,
                 access: notice.access,
                 wakeMode: notice.wakeMode,
                 onSettled: notice.onSettled,
                 requestId: notice.requestId,
-                availableAt: notice.availableAt,
+                availableAt,
                 createdAt: notice.createdAt,
                 expiresAt: notice.expiresAt,
               })
@@ -217,6 +280,7 @@ export const make = Effect.gen(function* () {
               notice: {
                 ...notice,
                 id: existing.id,
+                availableAt,
                 deliveryState: existing.deliveryState,
                 deliveredAt: existing.deliveredAt,
               },
@@ -266,20 +330,20 @@ export const make = Effect.gen(function* () {
       : yield* catchQuery(db.transaction((tx) => runEnqueue(tx)));
   });
 
-  const listUndelivered = catchQuery(
+  const listUndeliveredHeaders = catchQuery(
     db
-      .select()
+      .select(headerColumns)
       .from(companionInboxNotices)
       .where(inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]))
       .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
       .all()
-      .pipe(Effect.map((rows) => rows.map(toRecord))),
+      .pipe(Effect.map((rows) => rows.map(toHeader))),
   );
 
-  const listUndeliveredForRecipient = (recipient: ThreadRef) =>
+  const listUndeliveredHeadersForRecipient = (recipient: ThreadRef) =>
     catchQuery(
       db
-        .select()
+        .select(headerColumns)
         .from(companionInboxNotices)
         .where(
           and(
@@ -290,13 +354,13 @@ export const make = Effect.gen(function* () {
         )
         .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
         .all()
-        .pipe(Effect.map((rows) => rows.map(toRecord))),
+        .pipe(Effect.map((rows) => rows.map(toHeader))),
     );
 
-  const listUndeliveredForSource = (recipient: ThreadRef, sourceId: string) =>
+  const listUndeliveredHeadersForSource = (recipient: ThreadRef, sourceId: string) =>
     catchQuery(
       db
-        .select()
+        .select(headerColumns)
         .from(companionInboxNotices)
         .where(
           and(
@@ -308,8 +372,69 @@ export const make = Effect.gen(function* () {
         )
         .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
         .all()
-        .pipe(Effect.map((rows) => rows.map(toRecord))),
+        .pipe(Effect.map((rows) => rows.map(toHeader))),
     );
+
+  const listUndeliveredEnvironmentIds = catchQuery(
+    db
+      .selectDistinct({ environmentId: companionInboxNotices.recipientEnvironmentId })
+      .from(companionInboxNotices)
+      .where(inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]))
+      .all()
+      .pipe(Effect.map((rows) => rows.map((row) => row.environmentId))),
+  );
+
+  const listUndeliveredBySourceAndKind = (source: InboxNoticeSource, kind: string) =>
+    catchQuery(
+      db
+        .select({
+          recipientEnvironmentId: companionInboxNotices.recipientEnvironmentId,
+          recipientThreadId: companionInboxNotices.recipientThreadId,
+          sourceId: companionInboxNotices.sourceId,
+          dedupeKey: companionInboxNotices.dedupeKey,
+        })
+        .from(companionInboxNotices)
+        .where(
+          and(
+            eq(companionInboxNotices.source, source),
+            eq(companionInboxNotices.kind, kind),
+            inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+          ),
+        )
+        .all()
+        .pipe(
+          Effect.map((rows) =>
+            rows.map((row): UndeliveredSourceEntry => ({
+              recipient: {
+                environmentId: row.recipientEnvironmentId,
+                threadId: row.recipientThreadId,
+              },
+              sourceId: row.sourceId,
+              dedupeKey: row.dedupeKey,
+            })),
+          ),
+        ),
+    );
+
+  const loadPayloadsByIds = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed(new Map<string, string>() as ReadonlyMap<string, string>)
+      : catchQuery(
+          db
+            .select({
+              id: companionInboxNotices.id,
+              payloadJson: companionInboxNotices.payloadJson,
+            })
+            .from(companionInboxNotices)
+            .where(inArray(companionInboxNotices.id, [...ids]))
+            .all()
+            .pipe(
+              Effect.map(
+                (rows): ReadonlyMap<string, string> =>
+                  new Map(rows.map((row) => [row.id, row.payloadJson])),
+              ),
+            ),
+        );
 
   const updateAvailableAt = (ids: ReadonlyArray<string>, availableAt: string) =>
     ids.length === 0
@@ -323,9 +448,26 @@ export const make = Effect.gen(function* () {
             .pipe(Effect.asVoid),
         );
 
+  const updateAccessForSource = (recipient: ThreadRef, sourceId: string, access: McpAccess) =>
+    catchQuery(
+      db
+        .update(companionInboxNotices)
+        .set({ access })
+        .where(
+          and(
+            eq(companionInboxNotices.recipientEnvironmentId, recipient.environmentId),
+            eq(companionInboxNotices.recipientThreadId, recipient.threadId),
+            eq(companionInboxNotices.sourceId, sourceId),
+            inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+          ),
+        )
+        .run()
+        .pipe(Effect.asVoid),
+    );
+
   const markWoken = (ids: ReadonlyArray<string>) =>
     ids.length === 0
-      ? Effect.void
+      ? Effect.succeed<ReadonlyArray<string>>([])
       : catchQuery(
           db
             .update(companionInboxNotices)
@@ -336,33 +478,86 @@ export const make = Effect.gen(function* () {
                 eq(companionInboxNotices.deliveryState, "pending"),
               ),
             )
-            .run()
-            .pipe(Effect.asVoid),
+            .returning({ id: companionInboxNotices.id })
+            .all()
+            .pipe(Effect.map((rows) => rows.map((row) => row.id))),
         );
 
   const markDelivered = (ids: ReadonlyArray<string>, deliveredAt: string) =>
     ids.length === 0
-      ? Effect.void
+      ? Effect.succeed<ReadonlyArray<string>>([])
       : catchQuery(
           db
             .update(companionInboxNotices)
             .set({ deliveryState: "delivered", deliveredAt })
-            .where(inArray(companionInboxNotices.id, [...ids]))
-            .run()
-            .pipe(Effect.asVoid),
+            .where(
+              and(
+                inArray(companionInboxNotices.id, [...ids]),
+                inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+              ),
+            )
+            .returning({ id: companionInboxNotices.id })
+            .all()
+            .pipe(Effect.map((rows) => rows.map((row) => row.id))),
         );
 
-  const markExpired = (ids: ReadonlyArray<string>) =>
+  const resetToPending = (ids: ReadonlyArray<string>) =>
     ids.length === 0
       ? Effect.void
       : catchQuery(
           db
             .update(companionInboxNotices)
-            .set({ deliveryState: "expired" })
+            .set({ deliveryState: "pending", deliveredAt: null })
             .where(inArray(companionInboxNotices.id, [...ids]))
             .run()
             .pipe(Effect.asVoid),
         );
+
+  const resetWokenToPending = catchQuery(
+    db
+      .update(companionInboxNotices)
+      .set({ deliveryState: "pending" })
+      .where(eq(companionInboxNotices.deliveryState, "woken"))
+      .returning({ id: companionInboxNotices.id })
+      .all()
+      .pipe(Effect.map((rows) => rows.length)),
+  );
+
+  const markExpired = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed<ReadonlyArray<string>>([])
+      : catchQuery(
+          db
+            .update(companionInboxNotices)
+            .set({ deliveryState: "expired" })
+            .where(
+              and(
+                inArray(companionInboxNotices.id, [...ids]),
+                inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+              ),
+            )
+            .returning({ id: companionInboxNotices.id })
+            .all()
+            .pipe(Effect.map((rows) => rows.map((row) => row.id))),
+        );
+
+  const pruneTerminal = (olderThanIso: string) =>
+    catchQuery(
+      db
+        .delete(companionInboxNotices)
+        .where(
+          and(
+            inArray(companionInboxNotices.deliveryState, [...TERMINAL_STATES]),
+            lte(
+              sql`coalesce(${companionInboxNotices.deliveredAt}, ${companionInboxNotices.expiresAt}, ${companionInboxNotices.createdAt})`,
+              olderThanIso,
+            ),
+          ),
+        )
+        .returning({ id: companionInboxNotices.id })
+        .all()
+        .pipe(Effect.map((rows) => rows.length)),
+    );
 
   const deleteByIds = (ids: ReadonlyArray<string>) =>
     ids.length === 0
@@ -441,13 +636,20 @@ export const make = Effect.gen(function* () {
 
   return CompanionInboxRepository.of({
     enqueue,
-    listUndelivered,
-    listUndeliveredForRecipient,
-    listUndeliveredForSource,
+    listUndeliveredHeaders,
+    listUndeliveredHeadersForRecipient,
+    listUndeliveredHeadersForSource,
+    listUndeliveredEnvironmentIds,
+    listUndeliveredBySourceAndKind,
+    loadPayloadsByIds,
     updateAvailableAt,
+    updateAccessForSource,
     markWoken,
     markDelivered,
+    resetToPending,
+    resetWokenToPending,
     markExpired,
+    pruneTerminal,
     deleteByIds,
     deleteForRecipient,
     deleteUndeliveredForSource,

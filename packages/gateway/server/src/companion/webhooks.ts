@@ -28,6 +28,7 @@ import {
   type CompanionEnvironmentError,
   CompanionInvalidRequestError,
   type CompanionUnknownEnvironmentError,
+  type InboxPayloadCodecError,
 } from "./error.ts";
 import type { ThreadRef } from "./follow.ts";
 import { CompanionInbox, WEBHOOK_UNTRUSTED_WARNING, type WebhookNoticePayload } from "./inbox.ts";
@@ -335,6 +336,7 @@ export type CompanionWebhookError =
 
 export type CompanionWebhookIngestError =
   | DatabaseError
+  | InboxPayloadCodecError
   | SecretEncryptionError
   | GatewayCryptoError;
 

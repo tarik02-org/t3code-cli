@@ -113,6 +113,16 @@ export const handleWebhookRequest = (webhooks: CompanionWebhooks["Service"]) =>
             ),
           ),
         ),
+      InboxPayloadCodecError: (error) =>
+        Effect.logWarning("Webhook ingest failed to encode notice payload").pipe(
+          Effect.annotateLogs({ reason: error.message }),
+          Effect.as(
+            HttpServerResponse.jsonUnsafe(
+              { error: "Webhook payload encoding error" },
+              { status: 500, headers: { "cache-control": "no-store" } },
+            ),
+          ),
+        ),
       SecretEncryptionError: (error) =>
         Effect.logWarning("Webhook ingest failed on secret decryption").pipe(
           Effect.annotateLogs({ reason: error.message }),
