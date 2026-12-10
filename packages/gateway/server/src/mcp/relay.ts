@@ -359,7 +359,10 @@ export const make = Effect.gen(function* () {
             CompanionUnknownEnvironmentError: (error) => Effect.succeed(toolError(error.message)),
             DatabaseError: (error) =>
               Effect.fail(
-                new McpRelayError({ message: `Could not store the follow: ${error.message}` }),
+                new McpRelayError({
+                  message: `Could not store the follow: ${error.message}`,
+                  cause: error,
+                }),
               ),
           }),
         );

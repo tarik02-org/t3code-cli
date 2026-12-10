@@ -43,10 +43,12 @@ const fromUpstream = (error: McpError) =>
 
 export class McpRelayError extends Schema.TaggedError<McpRelayError>()("McpRelayError", {
   message: Schema.String,
+  /** What the MCP SDK or the network threw: a rejection, so its type is not known. */
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 export const relayError = (cause: unknown, fallback: string) =>
-  new McpRelayError({ message: cause instanceof Error ? cause.message : fallback });
+  new McpRelayError({ message: cause instanceof Error ? cause.message : fallback, cause });
 
 /** The message of an Effect failure, for an MCP reply. */
 export const failureMessage = (cause: Cause.Cause<{ readonly message: string }>) =>
@@ -71,6 +73,7 @@ interface PooledClient {
 
 const closeIfIdle = (pooled: PooledClient) => {
   if (pooled.evicted && pooled.inFlight === 0) {
+    // Best effort: an evicted client is unused, and its session expires on the environment anyway.
     void pooled.client.then((connected) => connected.close()).catch(() => undefined);
   }
 };
@@ -102,7 +105,7 @@ export const make = Effect.gen(function* () {
     if (Exit.isSuccess(exit)) {
       return exit.value;
     }
-    throw new Error(failureMessage(exit.cause));
+    throw new Error(failureMessage(exit.cause), { cause: exit.cause });
   };
 
   const connect = async (environment: EnvironmentRow, access: McpAccess) => {
@@ -129,7 +132,14 @@ export const make = Effect.gen(function* () {
             await run(
               credentials
                 .invalidate(environment.environmentId, access, token)
-                .pipe(Effect.catch(() => Effect.void)),
+                .pipe(
+                  // The 401 reaches the caller either way; a token left stored is rejected and dropped next time.
+                  Effect.catchTag("DatabaseError", (error) =>
+                    Effect.logWarning("Could not invalidate a rejected MCP token").pipe(
+                      Effect.annotateLogs({ environmentId: environment.environmentId, reason: error.message }),
+                    ),
+                  ),
+                ),
             );
           }
           return response;
