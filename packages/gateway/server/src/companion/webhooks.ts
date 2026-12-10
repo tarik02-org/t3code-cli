@@ -1,4 +1,3 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 import type {
   OrchestrationV2ThreadShell,
@@ -6,17 +5,21 @@ import type {
 } from "@tarik02/t3code-client/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import type * as CryptoError from "effect/crypto/CryptoError";
+import * as Digest from "effect/crypto/Digest";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { GatewayCrypto, type GatewayCryptoError } from "../crypto/gateway-crypto.ts";
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import {
   CompanionWebhookStore,
@@ -269,20 +272,13 @@ export function buildWebhookPayload(
   return { payload: cut.text, truncated: cut.truncated, coalesceValue: null };
 }
 
+const utf8Encoder = new TextEncoder();
+
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 const parseIsoMs = (value: string): number | null => {
   const parsed = DateTime.make(value);
   return Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : null;
-};
-
-const sha256 = (value: string) => createHash("sha256").update(value).digest();
-
-const webhookEventRequestId = (recipient: ThreadRef, hookId: string, eventId: string) => {
-  const digest = createHash("sha256")
-    .update(["webhook", recipient.environmentId, recipient.threadId, hookId, eventId].join("\n"))
-    .digest("hex");
-  return `t3code-gateway-companion:${digest}`;
 };
 
 export interface CreateWebhookInput {
@@ -346,14 +342,13 @@ export type CompanionWebhookError =
   | CompanionInvalidRequestError
   | CompanionUnknownEnvironmentError
   | DatabaseError
-  | SecretEncryptionError
-  | GatewayCryptoError;
+  | SecretEncryptionError;
 
 export type CompanionWebhookIngestError =
   | DatabaseError
   | InboxPayloadCodecError
   | SecretEncryptionError
-  | GatewayCryptoError;
+  | CryptoError.CryptoError;
 
 const toSummary = (row: CompanionWebhookRow): WebhookSummary => ({
   id: row.id,
@@ -453,7 +448,9 @@ export const make = Effect.gen(function* () {
   const inbox = yield* CompanionInbox;
   const repository = yield* CompanionWebhookStore;
   const encryption = yield* SecretEncryption;
-  const crypto = yield* GatewayCrypto;
+  const digest = yield* Digest.Digest;
+  const mac = yield* Mac.Mac;
+  const random = yield* SecureRandom.SecureRandom;
   const onceLock = yield* Semaphore.make(1);
 
   /** Sliding-window timestamps for verified requests per webhook id. */
@@ -586,17 +583,17 @@ export const make = Effect.gen(function* () {
       return yield* invalid(`The follower thread ${recipient.threadId} is archived or deleted`);
     }
 
-    const id = randomUUID();
-    const token = Base64Url.encode(yield* crypto.randomBytes(32));
+    const id = yield* random.uuidV4();
+    const token = Base64Url.encode(yield* random.randomBytes(32));
     const tokenEncrypted = yield* encryption.encrypt(token);
 
     let secret: string | undefined;
     let secretEncrypted: Buffer | null = null;
     if (input.verify === "standard-webhooks") {
-      secret = `${STANDARD_WEBHOOK_SECRET_PREFIX}${Base64.encode(yield* crypto.randomBytes(32))}`;
+      secret = `${STANDARD_WEBHOOK_SECRET_PREFIX}${Base64.encode(yield* random.randomBytes(32))}`;
       secretEncrypted = yield* encryption.encrypt(secret);
     } else if (input.verify !== "none") {
-      secret = Buffer.from(yield* crypto.randomBytes(32)).toString("hex");
+      secret = Hex.encode(yield* random.randomBytes(32));
       secretEncrypted = yield* encryption.encrypt(secret);
     }
 
@@ -662,8 +659,24 @@ export const make = Effect.gen(function* () {
     return deleted;
   });
 
-  const verifyConstantTime = (left: string, right: string) =>
-    crypto.timingSafeEqual(sha256(left), sha256(right));
+  const webhookEventRequestId = (recipient: ThreadRef, hookId: string, eventId: string) =>
+    digest
+      .digestHex(
+        Digest.sha256,
+        utf8Encoder.encode(
+          ["webhook", recipient.environmentId, recipient.threadId, hookId, eventId].join("\n"),
+        ),
+      )
+      .pipe(Effect.map((hash) => `t3code-gateway-companion:${hash}`));
+
+  const verifyConstantTime = Effect.fn("CompanionWebhooks.verifyConstantTime")(function* (
+    left: string,
+    right: string,
+  ) {
+    const leftHash = yield* digest.digest(Digest.sha256, utf8Encoder.encode(left));
+    const rightHash = yield* digest.digest(Digest.sha256, utf8Encoder.encode(right));
+    return Mac.timingSafeEqual(leftHash, rightHash);
+  });
 
   const verifyStandardWebhook = Effect.fn("CompanionWebhooks.verifyStandardWebhook")(function* (
     secret: string,
@@ -701,11 +714,11 @@ export const make = Effect.gen(function* () {
     if (Result.isFailure(decodedKey) || decodedKey.success.byteLength === 0) {
       return { ok: false as const, message: "Webhook secret is malformed" };
     }
-    const signedPayload = Buffer.concat([
-      Buffer.from(`${webhookId}.${webhookTimestamp}.`, "utf8"),
-      rawBody,
-    ]);
-    const expectedDigest = createHmac("sha256", decodedKey.success).update(signedPayload).digest();
+    const key = yield* Mac.key(Mac.hmacSha256, decodedKey.success);
+    const prefix = utf8Encoder.encode(`${webhookId}.${webhookTimestamp}.`);
+    const signedPayload = new Uint8Array(prefix.byteLength + rawBody.byteLength);
+    signedPayload.set(prefix, 0);
+    signedPayload.set(rawBody, prefix.byteLength);
 
     for (const token of signatureHeader.trim().split(/\s+/)) {
       if (!token.startsWith(STANDARD_WEBHOOK_SIGNATURE_VERSION)) {
@@ -715,13 +728,12 @@ export const make = Effect.gen(function* () {
       const decodedSignature = Base64.decode(rawSignature);
       if (
         Result.isFailure(decodedSignature) ||
-        decodedSignature.success.byteLength !== expectedDigest.byteLength ||
+        decodedSignature.success.byteLength !== Mac.hmacSha256.hash.outputLength ||
         Base64.encode(decodedSignature.success) !== rawSignature
       ) {
         continue;
       }
-      const valid = yield* crypto.timingSafeEqual(expectedDigest, decodedSignature.success);
-      if (valid) {
+      if (yield* mac.verify(key, decodedSignature.success, signedPayload)) {
         return { ok: true as const };
       }
     }
@@ -766,9 +778,15 @@ export const make = Effect.gen(function* () {
             message: "Missing or malformed X-Hub-Signature-256 header",
           };
         }
-        const providedDigest = Buffer.from(match[1], "hex");
-        const expectedDigest = createHmac("sha256", secret).update(rawBody).digest();
-        const valid = yield* crypto.timingSafeEqual(expectedDigest, providedDigest);
+        const providedDigest = Hex.decode(match[1]);
+        if (Result.isFailure(providedDigest)) {
+          return {
+            ok: false as const,
+            message: "Missing or malformed X-Hub-Signature-256 header",
+          };
+        }
+        const key = yield* Mac.key(Mac.hmacSha256, utf8Encoder.encode(secret));
+        const valid = yield* mac.verify(key, providedDigest.success, rawBody);
         return valid
           ? { ok: true as const }
           : { ok: false as const, message: "Invalid X-Hub-Signature-256 signature" };
@@ -835,7 +853,8 @@ export const make = Effect.gen(function* () {
       lowerHeaders["content-type"],
       hook.coalesceKey,
     );
-    const eventId = randomUUID();
+    const eventId = yield* random.uuidV4();
+    const requestId = yield* webhookEventRequestId(hook.recipient, hook.id, eventId);
     const noticePayload: WebhookNoticePayload = {
       kind: "webhook",
       untrustedExternalData: true,
@@ -860,7 +879,7 @@ export const make = Effect.gen(function* () {
       access: hook.access,
       wakeMode: hook.wakeMode,
       onSettled: hook.onSettled,
-      requestId: webhookEventRequestId(hook.recipient, hook.id, eventId),
+      requestId,
       availableAtMs: hook.batch !== null ? nowMs + hook.batch.debounceSeconds * 1_000 : nowMs,
       expiresAtMs: nowMs + hook.retentionSeconds * 1_000,
       batch: hook.batch,

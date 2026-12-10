@@ -137,7 +137,7 @@ export const handleWebhookRequest = (webhooks: CompanionWebhooks["Service"]) =>
             ),
           ),
         ),
-      GatewayCryptoError: (error) =>
+      CryptoError: (error) =>
         Effect.logWarning("Webhook ingest failed on crypto").pipe(
           Effect.annotateLogs({ reason: error.message }),
           Effect.as(
