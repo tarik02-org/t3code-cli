@@ -44,7 +44,8 @@ export class GatewayCryptoError extends Schema.TaggedError<GatewayCryptoError>()
   {
     operation: GatewayCryptoOperation,
     reason: GatewayCryptoFailureReason,
-    cause: Schema.optionalKey(Schema.Unknown),
+    // Whatever Node's crypto threw: the boundary where it becomes this error.
+    cause: Schema.Defect(),
   },
 ) {
   override get message() {
