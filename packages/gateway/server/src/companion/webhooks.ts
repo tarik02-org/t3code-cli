@@ -8,9 +8,11 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -51,6 +53,7 @@ export const WEBHOOK_RATE_LIMIT_MAX = 30;
 export const WEBHOOK_FAILED_AUTH_RATE_LIMIT_MAX = 120;
 export const WEBHOOK_RATE_LIMIT_WINDOW_MS = 60_000;
 export const MAX_WEBHOOKS_PER_THREAD = 50;
+export const STANDARD_WEBHOOK_TOLERANCE_SECONDS = 300;
 
 const MAX_HEADER_VALUE_LENGTH = 512;
 const MAX_NAME_LENGTH = 100;
@@ -59,12 +62,17 @@ const MAX_COALESCE_PATH_LENGTH = 200;
 const DURATION_PATTERN = /^(\d+)\s*(s|m|h|d)$/i;
 const HMAC_HEADER_PATTERN = /^sha256=([0-9a-f]{64})$/i;
 const BEARER_HEADER_PATTERN = /^Bearer\s+(\S+)$/i;
+const STANDARD_WEBHOOK_SECRET_PREFIX = "whsec_";
+const STANDARD_WEBHOOK_SIGNATURE_VERSION = "v1,";
+const STANDARD_WEBHOOK_TIMESTAMP_PATTERN = /^\d+$/;
 const PATH_SEGMENT_PATTERN = /^([A-Za-z0-9_-]+)(?:\[(\d+)\])?$/;
 const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 
 const SELECTED_HEADER_NAMES = new Set([
   "content-type",
   "user-agent",
+  "webhook-id",
+  "webhook-timestamp",
   "x-github-event",
   "x-github-delivery",
   "x-gitlab-event",
@@ -584,7 +592,10 @@ export const make = Effect.gen(function* () {
 
     let secret: string | undefined;
     let secretEncrypted: Buffer | null = null;
-    if (input.verify !== "none") {
+    if (input.verify === "standard-webhooks") {
+      secret = `${STANDARD_WEBHOOK_SECRET_PREFIX}${Base64.encode(yield* crypto.randomBytes(32))}`;
+      secretEncrypted = yield* encryption.encrypt(secret);
+    } else if (input.verify !== "none") {
       secret = Buffer.from(yield* crypto.randomBytes(32)).toString("hex");
       secretEncrypted = yield* encryption.encrypt(secret);
     }
@@ -654,10 +665,74 @@ export const make = Effect.gen(function* () {
   const verifyConstantTime = (left: string, right: string) =>
     crypto.timingSafeEqual(sha256(left), sha256(right));
 
+  const verifyStandardWebhook = Effect.fn("CompanionWebhooks.verifyStandardWebhook")(function* (
+    secret: string,
+    headers: Record<string, string | undefined>,
+    rawBody: Uint8Array,
+    nowMs: number,
+  ) {
+    const webhookId = headers["webhook-id"];
+    if (webhookId === undefined || webhookId.trim().length === 0) {
+      return { ok: false as const, message: "Missing or empty webhook-id header" };
+    }
+    const webhookTimestamp = headers["webhook-timestamp"];
+    if (
+      webhookTimestamp === undefined ||
+      !STANDARD_WEBHOOK_TIMESTAMP_PATTERN.test(webhookTimestamp)
+    ) {
+      return { ok: false as const, message: "Missing or malformed webhook-timestamp header" };
+    }
+    const timestampSec = Number(webhookTimestamp);
+    if (!Number.isSafeInteger(timestampSec)) {
+      return { ok: false as const, message: "Invalid webhook-timestamp value" };
+    }
+    const nowSec = Math.floor(nowMs / 1_000);
+    if (Math.abs(nowSec - timestampSec) > STANDARD_WEBHOOK_TOLERANCE_SECONDS) {
+      return { ok: false as const, message: "Webhook timestamp outside tolerance window" };
+    }
+    const signatureHeader = headers["webhook-signature"];
+    if (signatureHeader === undefined || signatureHeader.trim().length === 0) {
+      return { ok: false as const, message: "Missing or empty webhook-signature header" };
+    }
+    if (!secret.startsWith(STANDARD_WEBHOOK_SECRET_PREFIX)) {
+      return { ok: false as const, message: "Webhook secret is malformed" };
+    }
+    const decodedKey = Base64.decode(secret.slice(STANDARD_WEBHOOK_SECRET_PREFIX.length));
+    if (Result.isFailure(decodedKey) || decodedKey.success.byteLength === 0) {
+      return { ok: false as const, message: "Webhook secret is malformed" };
+    }
+    const signedPayload = Buffer.concat([
+      Buffer.from(`${webhookId}.${webhookTimestamp}.`, "utf8"),
+      rawBody,
+    ]);
+    const expectedDigest = createHmac("sha256", decodedKey.success).update(signedPayload).digest();
+
+    for (const token of signatureHeader.trim().split(/\s+/)) {
+      if (!token.startsWith(STANDARD_WEBHOOK_SIGNATURE_VERSION)) {
+        continue;
+      }
+      const rawSignature = token.slice(STANDARD_WEBHOOK_SIGNATURE_VERSION.length);
+      const decodedSignature = Base64.decode(rawSignature);
+      if (
+        Result.isFailure(decodedSignature) ||
+        decodedSignature.success.byteLength !== expectedDigest.byteLength ||
+        Base64.encode(decodedSignature.success) !== rawSignature
+      ) {
+        continue;
+      }
+      const valid = yield* crypto.timingSafeEqual(expectedDigest, decodedSignature.success);
+      if (valid) {
+        return { ok: true as const };
+      }
+    }
+    return { ok: false as const, message: "Invalid webhook-signature" };
+  });
+
   const verifySignature = Effect.fn("CompanionWebhooks.verifySignature")(function* (
     hook: CompanionWebhookRow,
     headers: Record<string, string | undefined>,
     rawBody: Uint8Array,
+    nowMs: number,
   ) {
     if (hook.verifyMode === "none") {
       return { ok: true as const };
@@ -666,29 +741,39 @@ export const make = Effect.gen(function* () {
       return { ok: false as const, message: "Webhook secret is missing" };
     }
     const secret = yield* encryption.decrypt(hook.secretEncrypted);
-    if (hook.verifyMode === "bearer") {
-      const authHeader = headers["authorization"];
-      const match = authHeader === undefined ? null : BEARER_HEADER_PATTERN.exec(authHeader);
-      if (match?.[1] === undefined) {
-        return { ok: false as const, message: "Missing or malformed Authorization bearer token" };
+    switch (hook.verifyMode) {
+      case "bearer": {
+        const authHeader = headers["authorization"];
+        const match = authHeader === undefined ? null : BEARER_HEADER_PATTERN.exec(authHeader);
+        if (match?.[1] === undefined) {
+          return { ok: false as const, message: "Missing or malformed Authorization bearer token" };
+        }
+        const valid = yield* verifyConstantTime(match[1], secret);
+        return valid
+          ? { ok: true as const }
+          : { ok: false as const, message: "Invalid bearer token" };
       }
-      const valid = yield* verifyConstantTime(match[1], secret);
-      return valid
-        ? { ok: true as const }
-        : { ok: false as const, message: "Invalid bearer token" };
+      case "standard-webhooks":
+        return yield* verifyStandardWebhook(secret, headers, rawBody, nowMs);
+      case "hmac-sha256": {
+        // GitHub-compatible HMAC-SHA256 over the raw body bytes.
+        const signatureHeader = headers["x-hub-signature-256"];
+        const match =
+          signatureHeader === undefined ? null : HMAC_HEADER_PATTERN.exec(signatureHeader);
+        if (match?.[1] === undefined) {
+          return {
+            ok: false as const,
+            message: "Missing or malformed X-Hub-Signature-256 header",
+          };
+        }
+        const providedDigest = Buffer.from(match[1], "hex");
+        const expectedDigest = createHmac("sha256", secret).update(rawBody).digest();
+        const valid = yield* crypto.timingSafeEqual(expectedDigest, providedDigest);
+        return valid
+          ? { ok: true as const }
+          : { ok: false as const, message: "Invalid X-Hub-Signature-256 signature" };
+      }
     }
-    // GitHub-compatible HMAC-SHA256 over the raw body bytes.
-    const signatureHeader = headers["x-hub-signature-256"];
-    const match = signatureHeader === undefined ? null : HMAC_HEADER_PATTERN.exec(signatureHeader);
-    if (match?.[1] === undefined) {
-      return { ok: false as const, message: "Missing or malformed X-Hub-Signature-256 header" };
-    }
-    const providedDigest = Buffer.from(match[1], "hex");
-    const expectedDigest = createHmac("sha256", secret).update(rawBody).digest();
-    const valid = yield* crypto.timingSafeEqual(expectedDigest, providedDigest);
-    return valid
-      ? { ok: true as const }
-      : { ok: false as const, message: "Invalid X-Hub-Signature-256 signature" };
   });
 
   const ingest = Effect.fn("CompanionWebhooks.ingest")(function* (input: IngestWebhookInput) {
@@ -722,7 +807,7 @@ export const make = Effect.gen(function* () {
     }
 
     // Verify authenticity before counting against the verified rate limit so unverified traffic cannot starve real senders.
-    const verified = yield* verifySignature(hook, lowerHeaders, input.rawBody);
+    const verified = yield* verifySignature(hook, lowerHeaders, input.rawBody, nowMs);
     if (!verified.ok) {
       const failedRetryAfter = checkWindowLimit(
         failedAuthRateWindows,
