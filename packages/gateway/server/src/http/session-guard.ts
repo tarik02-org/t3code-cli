@@ -43,10 +43,12 @@ const sessionRequiredFor = (
   }
 
   // Relay clients authenticate with their own bearer tokens, and sign in through OAuth to get them.
-  // Uploads under `/mcp/` carry a token the environment signed.
+  // Uploads under `/mcp/` carry a token the environment signed. Webhooks under `/hooks/` authenticate
+  // with their own unguessable URL token and HMAC/bearer secret.
   if (
     path === MCP_PATH ||
     path.startsWith(`${MCP_PATH}/`) ||
+    path.startsWith("/hooks/") ||
     path.startsWith("/oauth/") ||
     path.startsWith("/.well-known/oauth-")
   ) {

@@ -7,6 +7,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { InboxWakeMode } from "../db/schema.ts";
 import type {
   CompanionEnvironmentError,
   CompanionSendError,
@@ -23,12 +24,13 @@ export interface CompanionEnvironment {
   ) => Effect.Effect<OrchestrationV2ThreadProjection, CompanionEnvironmentError>;
   /** The environment's shell stream: a thread list, then each thread's changes. */
   readonly watchShell: Stream.Stream<OrchestrationV2ShellStreamItem, CompanionEnvironmentError>;
-  /** Queues a message into a thread as an agent, through the relay's MCP client at `access`. */
+  /** Queues or steers a message into a thread as an agent, through the relay's MCP client at `access`. */
   readonly sendAgentMessage: (input: {
     readonly threadId: string;
     readonly message: string;
     readonly requestId: string;
     readonly access: McpAccess;
+    readonly wake?: InboxWakeMode;
   }) => Effect.Effect<void, CompanionSendError>;
 }
 

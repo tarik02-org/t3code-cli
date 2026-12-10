@@ -16,15 +16,15 @@ export interface CallerMessage {
   readonly text: string;
 }
 
-export interface YieldResult {
-  /** The notices of followed threads, one per thread. */
-  readonly notices: ReadonlyArray<NoticePayload>;
+export interface YieldResult<N = NoticePayload> {
+  /** The notices drained from the caller's inbox. */
+  readonly notices: ReadonlyArray<N>;
   readonly messages: ReadonlyArray<CallerMessage>;
   /** Nothing arrived in time: end the turn, and a queued message wakes the caller later. */
   readonly timedOut: boolean;
 }
 
-export const emptyYield = (timedOut: boolean): YieldResult => ({
+export const emptyYield = <N = NoticePayload>(timedOut: boolean): YieldResult<N> => ({
   notices: [],
   messages: [],
   timedOut,
@@ -67,17 +67,21 @@ export function callerMessages(
 }
 
 /**
- * Where a follower's batch goes: into its waiting `yield`; else a queued wake message, once the
- * follower is between turns and no earlier wake is still unanswered.
+ * Where a follower's batch goes: into its waiting `yield`; else a wake message, once no earlier
+ * wake is still unanswered (and between turns unless steering).
  */
 export function deliveryRoute(follower: {
   readonly yielding: boolean;
   readonly inTurn: boolean;
   readonly coolingDown: boolean;
+  readonly steer?: boolean;
 }): "yield" | "send" | "hold" {
   if (follower.yielding) {
     // Inside `yield` the follower's turn runs on; that is the point.
     return "yield";
   }
-  return follower.inTurn || follower.coolingDown ? "hold" : "send";
+  if (follower.coolingDown) {
+    return "hold";
+  }
+  return follower.inTurn && follower.steer !== true ? "hold" : "send";
 }

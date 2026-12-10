@@ -19,6 +19,7 @@ import {
   make as makeCompanionInboxRepository,
 } from "../db/companion-inbox-repository.ts";
 import type { DatabaseError } from "../db/errors.ts";
+import type { InboxWakeMode } from "../db/schema.ts";
 import { CompanionEnvironments } from "./environments.ts";
 import {
   type CompanionEnvironmentError,
@@ -26,7 +27,7 @@ import {
   type CompanionUnknownEnvironmentError,
 } from "./error.ts";
 import { type Follow, followKey, type ThreadRef, threadRefKey } from "./follow.ts";
-import { CompanionInbox, make as makeCompanionInbox } from "./inbox.ts";
+import { CompanionInbox, isFollowNoticePayload, make as makeCompanionInbox } from "./inbox.ts";
 import { latestAssistantMessage, noticeRequest, runAnswer, threadLastError } from "./projection.ts";
 import {
   batchWindowMs,
@@ -101,6 +102,7 @@ export class CompanionFollows extends Context.Service<
       readonly follower: ThreadRef;
       readonly target: ThreadRef;
       readonly access: McpAccess;
+      readonly wake?: InboxWakeMode;
     }) => Effect.Effect<FollowResult, CompanionError>;
     /** Ends the follower's follow of `target`, or every follow of it without one. */
     readonly unfollow: (input: {
@@ -258,7 +260,7 @@ const makeService = (inbox: CompanionInbox["Service"], ownsInbox: boolean) =>
             dedupeKey: followNoticeDedupeKey(item.follow.target, item.notice),
             payload,
             access: item.follow.access,
-            wakeMode: "queue",
+            wakeMode: item.follow.wakeMode,
             onSettled: "deliver",
             requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
             availableAtMs: nowMs + batchWindowMs,
@@ -289,13 +291,18 @@ const makeService = (inbox: CompanionInbox["Service"], ownsInbox: boolean) =>
       follower: ThreadRef,
       seconds: number,
     ) {
-      return yield* inbox.yield(follower, seconds);
+      const received = yield* inbox.yield(follower, seconds);
+      return {
+        ...received,
+        notices: received.notices.filter(isFollowNoticePayload),
+      };
     });
 
     const follow = Effect.fn("CompanionFollows.follow")(function* (input: {
       readonly follower: ThreadRef;
       readonly target: ThreadRef;
       readonly access: McpAccess;
+      readonly wake?: InboxWakeMode;
     }) {
       const follower = yield* checkThreadId(input.follower);
       const target = yield* checkThreadId(input.target);
@@ -340,17 +347,19 @@ const makeService = (inbox: CompanionInbox["Service"], ownsInbox: boolean) =>
             seen.set(threadRefKey(target), { observation });
           }
           const existing = follows.get(key);
-          // Following again keeps what was told, at the access of the newer call.
+          const wakeMode: InboxWakeMode = input.wake ?? existing?.wakeMode ?? "queue";
+          // Following again keeps what was told, at the access and wake mode of the newer call.
           const next: Follow =
             existing === undefined
               ? {
                   follower,
                   target,
                   access: input.access,
+                  wakeMode,
                   followedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
                   ...initialMemory(observation),
                 }
-              : { ...existing, access: input.access };
+              : { ...existing, access: input.access, wakeMode };
           yield* repository.save(next);
           follows.set(key, next);
           if (existing === undefined) {

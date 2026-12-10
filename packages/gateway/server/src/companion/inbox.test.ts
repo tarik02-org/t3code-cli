@@ -28,7 +28,11 @@ import {
 } from "../db/environment-repository.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { CompanionSendError, CompanionUnknownEnvironmentError } from "./error.ts";
-import { make as makeCompanionInbox } from "./inbox.ts";
+import {
+  type InboxNoticePayload,
+  isFollowNoticePayload,
+  make as makeCompanionInbox,
+} from "./inbox.ts";
 import { batchWindowMs, nextStep, type NoticePayload } from "./turn.ts";
 import { wakeMessage } from "./yield.ts";
 
@@ -181,6 +185,9 @@ const startInbox = (environments: ReturnType<typeof makeEnvironments>) =>
     return { inbox, stop: Scope.close(scope, Exit.void) };
   });
 
+const followMessages = (notices: ReadonlyArray<InboxNoticePayload>) =>
+  notices.filter(isFollowNoticePayload).map((notice) => notice.message);
+
 const pass = (seconds: number) =>
   Effect.forEach(
     Array.from({ length: seconds }),
@@ -226,10 +233,7 @@ describe("CompanionInbox", () => {
 
         // Draining returns both notices in order.
         const drained = yield* inbox.yield(recipient, 10);
-        assert.deepStrictEqual(
-          drained.notices.map((notice) => notice.message),
-          ["FIRST", "SECOND"],
-        );
+        assert.deepStrictEqual(followMessages(drained.notices), ["FIRST", "SECOND"]);
 
         // A new notice after draining earns a fresh wake.
         yield* inbox.enqueue({
@@ -275,10 +279,7 @@ describe("CompanionInbox", () => {
 
       // The notice is still drained by yield after restart.
       const drained = yield* restarted.inbox.yield(recipient, 10);
-      assert.deepStrictEqual(
-        drained.notices.map((notice) => notice.message),
-        ["SURVIVED"],
-      );
+      assert.deepStrictEqual(followMessages(drained.notices), ["SURVIVED"]);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
@@ -319,10 +320,7 @@ describe("CompanionInbox", () => {
       assert.equal(environments.sent.length, 1);
 
       const drained = yield* inbox.yield(recipient, 10);
-      assert.deepStrictEqual(
-        drained.notices.map((notice) => notice.message),
-        ["OFFLINE_NOTICE"],
-      );
+      assert.deepStrictEqual(followMessages(drained.notices), ["OFFLINE_NOTICE"]);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
@@ -378,10 +376,7 @@ describe("CompanionInbox", () => {
       assert.isTrue(replaced.replaced);
 
       const drained = yield* inbox.yield(recipient, 10);
-      assert.deepStrictEqual(
-        drained.notices.map((notice) => notice.message),
-        ["ONCE", "NEW_STATE"],
-      );
+      assert.deepStrictEqual(followMessages(drained.notices), ["ONCE", "NEW_STATE"]);
 
       // Once delivered, a subsequent notice with the same coalesceKey is enqueued fresh.
       const afterDrain = yield* inbox.enqueue({
@@ -395,10 +390,9 @@ describe("CompanionInbox", () => {
         requestId: "req-4",
       });
       assert.isFalse(afterDrain.replaced);
-      assert.deepStrictEqual(
-        (yield* inbox.yield(recipient, 10)).notices.map((notice) => notice.message),
-        ["AFTER_DRAIN"],
-      );
+      assert.deepStrictEqual(followMessages((yield* inbox.yield(recipient, 10)).notices), [
+        "AFTER_DRAIN",
+      ]);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
@@ -434,10 +428,7 @@ describe("CompanionInbox", () => {
       // At t=4s, the first notice's 3s batch window (1s + 3s) elapses and delivers both together.
       yield* pass(3);
       const result = yield* Fiber.join(waiting);
-      assert.deepStrictEqual(
-        result.notices.map((notice) => notice.message),
-        ["ONE", "TWO"],
-      );
+      assert.deepStrictEqual(followMessages(result.notices), ["ONE", "TWO"]);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
 

@@ -15,6 +15,7 @@ const toFollow = (row: Row): Follow => ({
   follower: { environmentId: row.followerEnvironmentId, threadId: row.followerThreadId },
   target: { environmentId: row.targetEnvironmentId, threadId: row.targetThreadId },
   access: row.access,
+  wakeMode: row.wakeMode,
   followedAt: row.followedAt,
   lastRunId: row.lastRunId,
   lastRequestId: row.lastRequestId,
@@ -68,6 +69,7 @@ export const make = Effect.gen(function* () {
           targetEnvironmentId: follow.target.environmentId,
           targetThreadId: follow.target.threadId,
           access: follow.access,
+          wakeMode: follow.wakeMode,
           followedAt: follow.followedAt,
           lastRunId: follow.lastRunId,
           lastRequestId: follow.lastRequestId,
@@ -81,6 +83,7 @@ export const make = Effect.gen(function* () {
           ],
           set: {
             access: follow.access,
+            wakeMode: follow.wakeMode,
             lastRunId: follow.lastRunId,
             lastRequestId: follow.lastRequestId,
           },

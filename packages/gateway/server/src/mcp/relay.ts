@@ -23,7 +23,9 @@ import type * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { CompanionFollows } from "../companion/follows.ts";
+import { CompanionInbox } from "../companion/inbox.ts";
 import { callCompanionTool, companionTools, isCompanionTool } from "../companion/tools.ts";
+import { CompanionWebhooks } from "../companion/webhooks.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
 import { joinBaseUrl } from "../environments/urls.ts";
 import { GATEWAY_VERSION } from "../version.ts";
@@ -181,6 +183,7 @@ export class McpRelay extends Context.Service<
     readonly handle: (
       request: Request,
       caller: McpCaller,
+      publicOrigin?: string,
     ) => Effect.Effect<Response, McpRelayError>;
     /**
      * Passes an attachment upload to the environment that signed its token.
@@ -198,6 +201,8 @@ export const make = Effect.gen(function* () {
   const environments = yield* EnvironmentRepository;
   const upstreams = yield* McpUpstreamClients;
   const follows = yield* CompanionFollows;
+  const inbox = yield* CompanionInbox;
+  const webhooks = yield* CompanionWebhooks;
   const httpClient = yield* HttpClient.HttpClient;
   const toolCache = new Map<string, CachedTools>();
   const context = yield* Effect.context<never>();
@@ -349,6 +354,7 @@ export const make = Effect.gen(function* () {
     name: string,
     args: Record<string, unknown> | undefined,
     signal: AbortSignal,
+    publicOrigin: string,
   ): Effect.Effect<CallToolResult, RelayRpcError | McpRelayError> =>
     Effect.gen(function* () {
       if (name === LIST_ENVIRONMENTS_TOOL) {
@@ -356,7 +362,11 @@ export const make = Effect.gen(function* () {
       }
       if (isCompanionTool(name)) {
         const reachable = yield* callerEnvironments(caller);
-        return yield* callCompanionTool(follows, caller, reachable, name, args).pipe(
+        return yield* callCompanionTool(follows, caller, reachable, name, args, {
+          inbox,
+          webhooks,
+          publicOrigin,
+        }).pipe(
           Effect.catchTags({
             CompanionInvalidRequestError: (error) =>
               Effect.fail(new RelayRpcError(ErrorCode.InvalidParams, error.message)),
@@ -365,7 +375,21 @@ export const make = Effect.gen(function* () {
             DatabaseError: (error) =>
               Effect.fail(
                 new McpRelayError({
-                  message: `Could not store the follow: ${error.message}`,
+                  message: `Could not store companion state: ${error.message}`,
+                  cause: error,
+                }),
+              ),
+            SecretEncryptionError: (error) =>
+              Effect.fail(
+                new McpRelayError({
+                  message: `Could not encrypt webhook secret: ${error.message}`,
+                  cause: error,
+                }),
+              ),
+            GatewayCryptoError: (error) =>
+              Effect.fail(
+                new McpRelayError({
+                  message: `Could not generate webhook credentials: ${error.message}`,
                   cause: error,
                 }),
               ),
@@ -448,7 +472,7 @@ export const make = Effect.gen(function* () {
     throw new RelayRpcError(ErrorCode.InternalError, failureMessage(exit.cause));
   };
 
-  const createServer = (caller: McpCaller) => {
+  const createServer = (caller: McpCaller, publicOrigin: string) => {
     const server = new Server(
       { name: "t3code-gateway", title: "T3 Code Gateway", version: GATEWAY_VERSION },
       { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
@@ -458,7 +482,7 @@ export const make = Effect.gen(function* () {
     );
     server.setRequestHandler(CallToolRequestSchema, (request, extra) =>
       runHandler(
-        callTool(caller, request.params.name, request.params.arguments, extra.signal),
+        callTool(caller, request.params.name, request.params.arguments, extra.signal, publicOrigin),
         extra.signal,
       ),
     );
@@ -466,10 +490,11 @@ export const make = Effect.gen(function* () {
   };
 
   // Stateless: every request gets its own server, so the gateway keeps no downstream sessions.
-  const handle = (request: Request, caller: McpCaller) =>
+  const handle = (request: Request, caller: McpCaller, publicOrigin?: string) =>
     Effect.tryPromise({
       try: async () => {
-        const server = createServer(caller);
+        const origin = publicOrigin ?? new URL(request.url).origin;
+        const server = createServer(caller, origin);
         // Without `sessionIdGenerator` the transport is stateless.
         const transport = new WebStandardStreamableHTTPServerTransport({
           enableJsonResponse: true,

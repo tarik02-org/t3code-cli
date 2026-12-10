@@ -30,11 +30,14 @@ import { layer as companionEnvironmentsLayer } from "../companion/environments-l
 import { CompanionFollows, layer as companionFollowsLayer } from "../companion/follows.ts";
 import { CompanionInbox, layer as companionInboxLayer } from "../companion/inbox.ts";
 import { runCompanionWatcher } from "../companion/watcher.ts";
+import { layer as companionWebhooksLayer } from "../companion/webhooks.ts";
 import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
 import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
+import { layer as companionWebhookRepositoryLayer } from "../db/companion-webhook-repository.ts";
 import { layer as mcpOAuthLayer } from "../mcp/oauth.ts";
 import { layer as mcpOAuthRoutesLayer } from "./mcp-oauth-routes.ts";
 import { layer as mcpRoutesLayer } from "./mcp-routes.ts";
+import { layer as webhookRoutesLayer } from "./webhook-routes.ts";
 import { SettingsRepositoryLive } from "../db/settings-repository.ts";
 import {
   AdminTokenRotation,
@@ -161,9 +164,19 @@ const companionFollowsLiveLayer = companionFollowsLayer.pipe(
   Layer.provide(companionFollowRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
 );
 
+const companionWebhooksLiveLayer = companionWebhooksLayer.pipe(
+  Layer.provide(companionEnvironmentsLiveLayer),
+  Layer.provide(companionInboxLiveLayer),
+  Layer.provide(companionWebhookRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(secretLiveLayer),
+  Layer.provide(foundationLayer),
+);
+
 const mcpRelayLiveLayer = mcpRelayLayer.pipe(
   Layer.provide(mcpUpstreamClientsLiveLayer),
   Layer.provide(companionFollowsLiveLayer),
+  Layer.provide(companionInboxLiveLayer),
+  Layer.provide(companionWebhooksLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
   Layer.provide(environmentRepositoryLiveLayer),
 );
@@ -248,6 +261,7 @@ const bootstrapLayer = Layer.effectDiscard(
 ).pipe(
   Layer.provide(companionFollowsLiveLayer),
   Layer.provide(companionInboxLiveLayer),
+  Layer.provide(companionWebhooksLiveLayer),
   Layer.provide(companionEnvironmentsLiveLayer),
   Layer.provide(traefikLiveLayer),
   Layer.provide(authLiveLayer),
@@ -272,7 +286,9 @@ const routesLayer = Layer.mergeAll(
   traefikRoutesLayer,
   mcpRoutesLayer,
   mcpOAuthRoutesLayer,
+  webhookRoutesLayer,
 ).pipe(
+  Layer.provideMerge(companionWebhooksLiveLayer),
   Layer.provideMerge(mcpOAuthLiveLayer),
   Layer.provideMerge(mcpRelayLiveLayer),
   Layer.provideMerge(mcpGrantsLiveLayer),
