@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 import * as Context from "effect/Context";
@@ -233,7 +233,7 @@ export const make = Effect.gen(function* () {
       .select()
       .from(companionInboxNotices)
       .where(inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]))
-      .orderBy(asc(companionInboxNotices.createdAt), asc(companionInboxNotices.id))
+      .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
       .all()
       .pipe(Effect.map((rows) => rows.map(toRecord))),
   );
@@ -250,7 +250,7 @@ export const make = Effect.gen(function* () {
             inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
           ),
         )
-        .orderBy(asc(companionInboxNotices.createdAt), asc(companionInboxNotices.id))
+        .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
         .all()
         .pipe(Effect.map((rows) => rows.map(toRecord))),
     );
@@ -268,7 +268,7 @@ export const make = Effect.gen(function* () {
             inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
           ),
         )
-        .orderBy(asc(companionInboxNotices.createdAt), asc(companionInboxNotices.id))
+        .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
         .all()
         .pipe(Effect.map((rows) => rows.map(toRecord))),
     );
