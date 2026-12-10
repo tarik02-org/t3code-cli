@@ -151,6 +151,8 @@ export interface EnqueueNoticeInput {
   readonly expiresAtMs?: number | null;
   /** Optional per-source debounce window; resets `availableAt` for pending notices until `max` is reached. */
   readonly batch?: WebhookBatchConfig | null;
+  /** When set, deletes this one-shot webhook in the same database transaction as enqueueing. */
+  readonly consumeWebhookId?: string;
 }
 
 interface Waiter {
@@ -304,24 +306,29 @@ export const make = Effect.gen(function* () {
     const payloadJson = encodeInboxNoticePayloadJson(input.payload);
     return yield* locked(
       Effect.gen(function* () {
-        const result = yield* repository.enqueue({
-          id,
-          recipient: input.recipient,
-          source: input.source,
-          sourceId: input.sourceId,
-          sourceLabel: input.sourceLabel ?? null,
-          kind: input.kind,
-          dedupeKey: input.dedupeKey ?? null,
-          coalesceKey: input.coalesceKey ?? null,
-          payloadJson,
-          access: input.access,
-          wakeMode: input.wakeMode ?? "queue",
-          onSettled: input.onSettled ?? "deliver",
-          requestId: input.requestId,
-          availableAt,
-          createdAt,
-          expiresAt,
-        });
+        const result = yield* repository.enqueue(
+          {
+            id,
+            recipient: input.recipient,
+            source: input.source,
+            sourceId: input.sourceId,
+            sourceLabel: input.sourceLabel ?? null,
+            kind: input.kind,
+            dedupeKey: input.dedupeKey ?? null,
+            coalesceKey: input.coalesceKey ?? null,
+            payloadJson,
+            access: input.access,
+            wakeMode: input.wakeMode ?? "queue",
+            onSettled: input.onSettled ?? "deliver",
+            requestId: input.requestId,
+            availableAt,
+            createdAt,
+            expiresAt,
+          },
+          input.consumeWebhookId === undefined
+            ? undefined
+            : { consumeWebhookId: input.consumeWebhookId },
+        );
         if (batch !== null && result.enqueued) {
           const pendingForSource = (yield* repository.listUndeliveredForSource(
             input.recipient,

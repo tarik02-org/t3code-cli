@@ -675,15 +675,6 @@ export const make = Effect.gen(function* () {
       return { kind: "unauthorized", message: verified.message } satisfies WebhookIngestOutcome;
     }
 
-    // Consume `once` webhooks atomically before enqueueing so concurrent callers cannot both succeed.
-    if (hook.once) {
-      const consumed = yield* onceLock.withPermit(repository.deleteById(hook.id));
-      if (!consumed) {
-        return { kind: "not_found" } satisfies WebhookIngestOutcome;
-      }
-      rateWindows.delete(hook.id);
-    }
-
     const selectedHeaders = selectWebhookHeaders(lowerHeaders);
     const { payload, truncated, coalesceValue } = buildWebhookPayload(
       input.rawBody,
@@ -703,7 +694,7 @@ export const make = Effect.gen(function* () {
       truncated,
     };
 
-    const enqueued = yield* inbox.enqueue({
+    const enqueueEvent = inbox.enqueue({
       recipient: hook.recipient,
       source: "webhook",
       sourceId: hook.id,
@@ -718,7 +709,17 @@ export const make = Effect.gen(function* () {
       availableAtMs: hook.batch !== null ? nowMs + hook.batch.debounceSeconds * 1_000 : nowMs,
       expiresAtMs: nowMs + hook.retentionSeconds * 1_000,
       batch: hook.batch,
+      ...(hook.once ? { consumeWebhookId: hook.id } : {}),
     });
+
+    // Consume `once` webhooks atomically in the same transaction as persisting the notice.
+    const enqueued = hook.once ? yield* onceLock.withPermit(enqueueEvent) : yield* enqueueEvent;
+    if (hook.once) {
+      if (enqueued.consumed !== true) {
+        return { kind: "not_found" } satisfies WebhookIngestOutcome;
+      }
+      rateWindows.delete(hook.id);
+    }
 
     return { kind: "accepted", noticeId: enqueued.notice.id } satisfies WebhookIngestOutcome;
   });

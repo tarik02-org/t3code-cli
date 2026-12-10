@@ -846,18 +846,35 @@ describe("CompanionWebhooks", () => {
             name: "deploy-hook",
             verify: "bearer",
             retention: "10s",
+            coalesceKey: "$.state",
           });
           // Environment goes offline before events arrive.
           environments.setOffline(true);
-          const auth = { authorization: `Bearer ${hook.secret!}` };
-          assert.equal((yield* postHook(hook.url, { body: "e1", headers: auth })).status, 202);
-          assert.equal((yield* postHook(hook.url, { body: "e2", headers: auth })).status, 202);
+          const auth = {
+            authorization: `Bearer ${hook.secret!}`,
+            "content-type": "application/json",
+          };
+          assert.equal(
+            (yield* postHook(hook.url, { body: encodeJson({ state: "a" }), headers: auth })).status,
+            202,
+          );
+          assert.equal(
+            (yield* postHook(hook.url, { body: encodeJson({ state: "b" }), headers: auth })).status,
+            202,
+          );
 
           // Advance past retention while offline -> events expire and turn into ONE summary notice.
           yield* pass(12);
           assert.equal(environments.sent.length, 0);
 
-          // Environment reconnects -> summary notice wakes and is drained by yield.
+          // A fresh event whose coalesceKey is literally "expired" must not overwrite the expiry summary.
+          assert.equal(
+            (yield* postHook(hook.url, { body: encodeJson({ state: "expired" }), headers: auth }))
+              .status,
+            202,
+          );
+
+          // Environment reconnects -> summary notice + fresh event wake and are drained by yield.
           environments.setOffline(false);
           yield* inbox.snapshot(
             recipient.environmentId,
@@ -870,7 +887,7 @@ describe("CompanionWebhooks", () => {
           assert.equal(environments.sent.length, 1);
 
           const drained = yield* inbox.yield(recipient, 10);
-          assert.equal(drained.notices.length, 1);
+          assert.equal(drained.notices.length, 2);
           assert.deepStrictEqual(drained.notices[0], {
             kind: "webhook_expired",
             hookId: hook.id,
@@ -878,6 +895,7 @@ describe("CompanionWebhooks", () => {
             expiredCount: 2,
             message: "2 events from hook deploy-hook expired undelivered",
           });
+          assert.equal(drained.notices[1]?.kind, "webhook");
         } finally {
           yield* stop;
         }
