@@ -3,6 +3,7 @@
 // `--version`) do not pay for it, and it stops with the command, socket and pings included.
 
 import {
+  EnvironmentNotRegisteredError,
   EnvironmentRegistry,
   type SupervisorConnectionState,
 } from "@tarik02/t3code-client/connection";
@@ -13,7 +14,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as Config from "../config/config.ts";
@@ -38,19 +39,21 @@ const MAX_CONNECT_ATTEMPTS = 3;
 const unreachable = (state: SupervisorConnectionState) =>
   state.phase === "blocked" || (state.phase === "backoff" && state.attempt >= MAX_CONNECT_ATTEMPTS);
 
-const errorMessage = (error: unknown) =>
-  Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
-    ? error.message
-    : String(error);
+const toRpcError =
+  (method: string | undefined) =>
+  (cause: NonNullable<RpcError["cause"]>): RpcError =>
+    new RpcError({
+      message: cause.message,
+      ...(method === undefined ? {} : { method }),
+      cause,
+    });
 
-const toRpcError = (method: string | undefined) => (error: unknown) =>
-  error instanceof RpcError
-    ? error
-    : new RpcError({
-        message: errorMessage(error),
-        ...(method === undefined ? {} : { method }),
-        cause: error,
-      });
+const failWithRpcError =
+  (method: string | undefined) =>
+  (cause: NonNullable<RpcError["cause"]>): Effect.Effect<never, RpcError> =>
+    Effect.fail(toRpcError(method)(cause));
+
+const isEnvironmentNotRegisteredError = Schema.is(EnvironmentNotRegisteredError);
 
 const failureOf = (state: SupervisorConnectionState) =>
   new RpcError({
@@ -69,7 +72,7 @@ const awaitConnected = ({ registry, environmentId }: Connected) =>
   registry.stateChanges(environmentId).pipe(
     Stream.filter((state) => state.phase === "connected" || unreachable(state)),
     Stream.runHead,
-    Effect.mapError(toRpcError(undefined)),
+    Effect.catchTag("EnvironmentNotRegisteredError", failWithRpcError(undefined)),
     Effect.flatMap((state) =>
       Option.isSome(state) && state.value.phase === "connected"
         ? Effect.void
@@ -87,7 +90,7 @@ const failWhenUnreachable = ({ registry, environmentId }: Connected) =>
   registry.stateChanges(environmentId).pipe(
     Stream.filter(unreachable),
     Stream.runHead,
-    Effect.mapError(toRpcError(undefined)),
+    Effect.catchTag("EnvironmentNotRegisteredError", failWithRpcError(undefined)),
     Effect.flatMap((state) =>
       Option.isSome(state) ? Effect.fail(failureOf(state.value)) : Effect.never,
     ),
@@ -100,12 +103,12 @@ export class T3Environment extends Context.Service<
     readonly run: <A, E>(
       method: string,
       effect: Effect.Effect<A, E, InEnvironment>,
-    ) => Effect.Effect<A, RpcError>;
+    ) => Effect.Effect<A, E | RpcError>;
     /** Runs `stream` in the server's environment; it fails if the server becomes unreachable. */
     readonly runStream: <A, E>(
       method: string,
       stream: Stream.Stream<A, E, InEnvironment>,
-    ) => Stream.Stream<A, RpcError>;
+    ) => Stream.Stream<A, E | RpcError>;
   }
 >()("t3cli/T3Environment") {}
 
@@ -124,12 +127,26 @@ export const makeT3Environment = Effect.fn("makeT3Environment")(function* () {
       ),
     );
     const context = yield* Layer.buildWithScope(makeHostLayer(), scope).pipe(
-      Effect.mapError(toRpcError(undefined)),
+      Effect.catchTag(
+        [
+          "ConnectionPersistenceError",
+          "ConnectionBlockedError",
+          "ConnectionTransientError",
+          "DpopKeyError",
+        ],
+        failWithRpcError(undefined),
+      ),
     );
     const environmentId = yield* NodeHost.registerBearerEnvironment({
       httpBaseUrl: resolved.url,
       token: resolved.token,
-    }).pipe(Effect.provideContext(context), Effect.mapError(toRpcError(undefined)));
+    }).pipe(
+      Effect.provideContext(context),
+      Effect.catchTag(
+        ["ConnectionPersistenceError", "ConnectionBlockedError", "ConnectionTransientError"],
+        failWithRpcError(undefined),
+      ),
+    );
     return {
       environmentId,
       registry: Context.get(context, EnvironmentRegistry.EnvironmentRegistry),
@@ -142,9 +159,13 @@ export const makeT3Environment = Effect.fn("makeT3Environment")(function* () {
     Effect.gen(function* () {
       const environment = yield* connected;
       yield* awaitConnected(environment);
-      const inEnvironment = environment.registry
-        .run(environment.environmentId, effect)
-        .pipe(Effect.provideContext(environment.context), Effect.mapError(toRpcError(method)));
+      const inEnvironment = environment.registry.run(environment.environmentId, effect).pipe(
+        Effect.provideContext(environment.context),
+        // By predicate: the request's own errors are a type parameter here, which `catchTag` cannot narrow.
+        Effect.catchIf(isEnvironmentNotRegisteredError, (error) =>
+          Effect.fail(toRpcError(method)(error)),
+        ),
+      );
       return yield* Effect.raceFirst(inEnvironment, failWhenUnreachable(environment));
     });
 
@@ -155,7 +176,12 @@ export const makeT3Environment = Effect.fn("makeT3Environment")(function* () {
         yield* awaitConnected(environment);
         const inEnvironment = environment.registry
           .runStream(environment.environmentId, stream)
-          .pipe(Stream.provideContext(environment.context), Stream.mapError(toRpcError(method)));
+          .pipe(
+            Stream.provideContext(environment.context),
+            Stream.catchIf(isEnvironmentNotRegisteredError, (error) =>
+              Stream.fail(toRpcError(method)(error)),
+            ),
+          );
         return Stream.merge(inEnvironment, Stream.fromEffect(failWhenUnreachable(environment)), {
           haltStrategy: "left",
         });
