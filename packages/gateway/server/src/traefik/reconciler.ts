@@ -81,6 +81,7 @@ const makeTraefikReconciler = Effect.gen(function* () {
         prefix: `${path.basename(targetPath)}.`,
       });
 
+      // Best effort: after the rename nothing is left; a stray temp file only costs disk.
       yield* Effect.gen(function* () {
         yield* fs.writeFileString(tempPath, content);
         yield* fs.rename(tempPath, targetPath);

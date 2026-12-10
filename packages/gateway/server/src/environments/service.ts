@@ -17,10 +17,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { SecretEncryption } from "../crypto/secret-encryption.ts";
+import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import { GatewayRuntimeConfig } from "../config.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
-import { DatabaseError } from "../db/errors.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import { McpUpstreamCredentials } from "../mcp/upstream-credentials.ts";
 import { AdminTokenRotation, adminTokenStatus } from "./admin-token-rotation.ts";
 import { EnvironmentClientSessions } from "./client-sessions.ts";
@@ -44,11 +44,17 @@ export class EnvironmentService extends Context.Service<
     ) => Effect.Effect<EnvironmentRecord, EnvironmentFailure | DatabaseError>;
     readonly create: (
       input: EnvironmentInput,
-    ) => Effect.Effect<EnvironmentRecord, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<
+      EnvironmentRecord,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError
+    >;
     readonly update: (
       environmentId: string,
       input: UpdateEnvironmentRequest,
-    ) => Effect.Effect<EnvironmentRecord, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<
+      EnvironmentRecord,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError
+    >;
     readonly remove: (
       environmentId: string,
     ) => Effect.Effect<void, EnvironmentFailure | DatabaseError>;
@@ -65,15 +71,24 @@ export class EnvironmentService extends Context.Service<
     readonly createPairingLink: (
       environmentId: string,
       input: CreateEnvironmentPairingLinkRequest,
-    ) => Effect.Effect<EnvironmentPairingLink, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<
+      EnvironmentPairingLink,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError
+    >;
     readonly createT3CodePairing: (
       environmentId: string,
       input: T3CodePairingRequest,
-    ) => Effect.Effect<T3CodePairingResponse, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<
+      T3CodePairingResponse,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError
+    >;
     readonly revokeClient: (
       environmentId: string,
       sessionId: string,
-    ) => Effect.Effect<RevokeEnvironmentClientResponse, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<
+      RevokeEnvironmentClientResponse,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError
+    >;
   }
 >()("@t3code-gateway/server/environments/service/EnvironmentService") {}
 
@@ -141,14 +156,7 @@ export const make = Effect.gen(function* () {
   const create = (input: EnvironmentInput) =>
     Effect.gen(function* () {
       const validated = yield* validateEnvironmentInput(validationContext, input);
-      const encryptedToken = yield* secrets.encrypt(validated.adminBearerToken).pipe(
-        Effect.catchTags({
-          SecretEncryptionError: (error) =>
-            Effect.fail(
-              new DatabaseError({ operation: "environment", reason: "unknown", cause: error }),
-            ),
-        }),
-      );
+      const encryptedToken = yield* secrets.encrypt(validated.adminBearerToken);
       const timestamp = DateTime.formatIso(yield* DateTime.now);
 
       yield* environmentRepository.createEnvironment({
@@ -216,18 +224,7 @@ export const make = Effect.gen(function* () {
             adminCredential = { pairingCode: input.pairingCode };
           } else {
             adminCredential = {
-              adminBearerToken: yield* secrets.decrypt(current.adminTokenEncrypted).pipe(
-                Effect.catchTags({
-                  SecretEncryptionError: (error) =>
-                    Effect.fail(
-                      new DatabaseError({
-                        operation: "environment",
-                        reason: "unknown",
-                        cause: error,
-                      }),
-                    ),
-                }),
-              ),
+              adminBearerToken: yield* secrets.decrypt(current.adminTokenEncrypted),
             };
           }
 
@@ -257,14 +254,7 @@ export const make = Effect.gen(function* () {
             providedAdminBearerToken = validated.adminBearerToken;
           }
 
-          const encryptedToken = yield* secrets.encrypt(validated.adminBearerToken).pipe(
-            Effect.catchTags({
-              SecretEncryptionError: (error) =>
-                Effect.fail(
-                  new DatabaseError({ operation: "environment", reason: "unknown", cause: error }),
-                ),
-            }),
-          );
+          const encryptedToken = yield* secrets.encrypt(validated.adminBearerToken);
           const updated = yield* environmentRepository.updateEnvironment(environmentId, {
             _tag: "ReplaceAdminToken",
             slug: validated.slug,

@@ -26,6 +26,7 @@ import type * as Stream from "effect/Stream";
 import * as Clock from "effect/Clock";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
@@ -114,7 +115,7 @@ const withRelayedUploadUrl = (slug: string, result: CallToolResult): CallToolRes
 
 /** An attachment upload's body, streamed through to the environment unread. */
 export interface AttachmentUpload {
-  readonly body: Stream.Stream<Uint8Array, unknown>;
+  readonly body: Stream.Stream<Uint8Array, HttpServerError.HttpServerError>;
   readonly contentType: string | undefined;
   readonly contentLength: number | undefined;
 }
@@ -152,10 +153,12 @@ const fromUpstream = (error: McpError) =>
 
 export class McpRelayError extends Schema.TaggedError<McpRelayError>()("McpRelayError", {
   message: Schema.String,
+  // The MCP SDK rejects with whatever its transport threw.
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 const relayError = (cause: unknown, fallback: string) =>
-  new McpRelayError({ message: cause instanceof Error ? cause.message : fallback });
+  new McpRelayError({ message: cause instanceof Error ? cause.message : fallback, cause });
 
 /** The message of an Effect failure, for an MCP reply. */
 const failureMessage = (cause: Cause.Cause<{ readonly message: string }>) =>
@@ -185,6 +188,8 @@ interface PooledClient {
 
 const closeIfIdle = (pooled: PooledClient) => {
   if (pooled.evicted && pooled.inFlight === 0) {
+    // Best effort: an evicted client is already out of the pool, and a failed connect has no
+    // session left to close.
     void pooled.client.then((connected) => connected.close()).catch(() => undefined);
   }
 };
@@ -282,9 +287,25 @@ export const make = Effect.gen(function* () {
           const response = await fetch(url, requestInit);
           if (response.status === 401) {
             await run(
-              credentials
-                .invalidate(environment.environmentId, access, token)
-                .pipe(Effect.catch(() => Effect.void)),
+              credentials.invalidate(environment.environmentId, access, token).pipe(
+                // The 401 reaches the SDK either way; a token left stored is rejected again.
+                Effect.catchTags({
+                  DatabaseError: (error) =>
+                    Effect.logWarning("Could not drop rejected MCP relay token").pipe(
+                      Effect.annotateLogs({
+                        environmentId: environment.environmentId,
+                        reason: error.message,
+                      }),
+                    ),
+                  SecretEncryptionError: (error) =>
+                    Effect.logWarning("Could not drop rejected MCP relay token").pipe(
+                      Effect.annotateLogs({
+                        environmentId: environment.environmentId,
+                        reason: error.message,
+                      }),
+                    ),
+                }),
+              ),
             );
           }
           return response;
@@ -393,7 +414,11 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.mapError(
-        (error) => new McpRelayError({ message: `Could not load environments: ${error.message}` }),
+        (error) =>
+          new McpRelayError({
+            message: `Could not load environments: ${error.message}`,
+            cause: error,
+          }),
       ),
     );
 
@@ -554,17 +579,15 @@ export const make = Effect.gen(function* () {
             ? withRelayedUploadUrl(environment.slug, result)
             : result,
         ),
-        Effect.catch((cause) =>
-          cause instanceof RelayRpcError
-            ? Effect.fail(cause)
-            : // The cause names internal endpoints; the agent only needs to know the call did not run.
-              Effect.logWarning("MCP relay call failed").pipe(
-                Effect.annotateLogs({
-                  environmentId: environment.environmentId,
-                  reason: cause.message,
-                }),
-                Effect.as(toolError(`Environment ${slug} is unavailable; try again later`)),
-              ),
+        // The cause names internal endpoints; the agent only needs to know the call did not run.
+        Effect.catchTag("McpRelayError", (error) =>
+          Effect.logWarning("MCP relay call failed").pipe(
+            Effect.annotateLogs({
+              environmentId: environment.environmentId,
+              reason: error.message,
+            }),
+            Effect.as(toolError(`Environment ${slug} is unavailable; try again later`)),
+          ),
         ),
       );
     });
@@ -623,7 +646,10 @@ export const make = Effect.gen(function* () {
       const rows = yield* environments.listEnvironments.pipe(
         Effect.mapError(
           (error) =>
-            new McpRelayError({ message: `Could not load environments: ${error.message}` }),
+            new McpRelayError({
+              message: `Could not load environments: ${error.message}`,
+              cause: error,
+            }),
         ),
       );
       const environment = rows.find((row) => row.slug === slug && row.enabled && row.mcpEnabled);
@@ -636,7 +662,8 @@ export const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError(
-            () => new McpRelayError({ message: "The environment did not accept the upload" }),
+            (cause) =>
+              new McpRelayError({ message: "The environment did not accept the upload", cause }),
           ),
         );
       // T3 Code answers 204 or a short text explaining the refusal.
@@ -645,7 +672,8 @@ export const make = Effect.gen(function* () {
       }
       const detail = yield* response.text.pipe(
         Effect.mapError(
-          () => new McpRelayError({ message: "The environment did not answer the upload" }),
+          (cause) =>
+            new McpRelayError({ message: "The environment did not answer the upload", cause }),
         ),
       );
       return HttpServerResponse.text(detail, { status: response.status });

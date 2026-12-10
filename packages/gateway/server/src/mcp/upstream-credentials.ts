@@ -10,9 +10,9 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { SecretEncryption } from "../crypto/secret-encryption.ts";
+import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import { EnvironmentRepository } from "../db/environment-repository.ts";
-import { DatabaseError } from "../db/errors.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import {
   McpUpstreamCredentialRepository,
   type McpUpstreamCredentialRow,
@@ -35,9 +35,6 @@ const credentialLabel = (access: McpAccess) => `T3 Code Gateway relay (${access}
 const parseIso = (value: string | null) =>
   value === null ? null : Option.getOrNull(DateTime.make(value));
 
-const secretFailure = (error: { readonly message: string }) =>
-  new DatabaseError({ operation: "mcpCredential", reason: "unknown", cause: error });
-
 export class McpUpstreamCredentials extends Context.Service<
   McpUpstreamCredentials,
   {
@@ -45,13 +42,13 @@ export class McpUpstreamCredentials extends Context.Service<
     readonly ensure: (
       environmentId: string,
       access: McpAccess,
-    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError | SecretEncryptionError>;
     /** Drops a token the environment rejected, so the next `ensure` signs in again. */
     readonly invalidate: (
       environmentId: string,
       access: McpAccess,
       token: string,
-    ) => Effect.Effect<void, DatabaseError>;
+    ) => Effect.Effect<void, DatabaseError | SecretEncryptionError>;
     readonly listStatus: Effect.Effect<ReadonlyArray<McpUpstreamCredentialStatus>, DatabaseError>;
     /** The T3 Code session ids of the gateway's MCP sign-ins to an environment. */
     readonly sessionIds: (
@@ -66,7 +63,7 @@ export class McpUpstreamCredentials extends Context.Service<
      */
     readonly signOut: (
       environmentId: string,
-    ) => Effect.Effect<void, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<void, EnvironmentFailure | DatabaseError | SecretEncryptionError>;
     /** Signs the gateway's MCP sessions out of an environment before it is removed. */
     readonly revokeEnvironment: (environmentId: string) => Effect.Effect<void>;
   }
@@ -95,6 +92,10 @@ export const make = Effect.gen(function* () {
           Effect.logError("Could not revoke replaced MCP relay session").pipe(
             Effect.annotateLogs({ environmentId, reason: error.message }),
           ),
+        SecretEncryptionError: (error) =>
+          Effect.logError("Could not revoke replaced MCP relay session").pipe(
+            Effect.annotateLogs({ environmentId, reason: error.message }),
+          ),
       }),
     );
 
@@ -109,7 +110,7 @@ export const make = Effect.gen(function* () {
       ) {
         return null;
       }
-      const token = yield* secrets.decrypt(row.tokenEncrypted).pipe(Effect.mapError(secretFailure));
+      const token = yield* secrets.decrypt(row.tokenEncrypted);
       return { token, expiresAt, sessionId: row.sessionId };
     });
 
@@ -162,9 +163,7 @@ export const make = Effect.gen(function* () {
         Effect.provideService(SecureRandom.SecureRandom, random),
         Effect.provideService(Digest.Digest, digests),
       );
-      const tokenEncrypted = yield* secrets
-        .encrypt(minted.accessToken)
-        .pipe(Effect.mapError(secretFailure));
+      const tokenEncrypted = yield* secrets.encrypt(minted.accessToken);
       yield* credentialRepository.saveToken(environmentId, access, {
         tokenEncrypted,
         sessionId: minted.sessionId,
@@ -228,9 +227,7 @@ export const make = Effect.gen(function* () {
         if (row?.tokenEncrypted == null || row.sessionId === null) {
           return;
         }
-        const stored = yield* secrets
-          .decrypt(row.tokenEncrypted)
-          .pipe(Effect.mapError(secretFailure));
+        const stored = yield* secrets.decrypt(row.tokenEncrypted);
         if (stored === token) {
           yield* credentialRepository.clearToken(environmentId, access, row.sessionId);
         }
@@ -265,6 +262,10 @@ export const make = Effect.gen(function* () {
           Effect.asVoid,
           Effect.catchTags({
             DatabaseError: (error) =>
+              Effect.logError("MCP relay credential sweep failed").pipe(
+                Effect.annotateLogs({ environmentId: row.environmentId, reason: error.message }),
+              ),
+            SecretEncryptionError: (error) =>
               Effect.logError("MCP relay credential sweep failed").pipe(
                 Effect.annotateLogs({ environmentId: row.environmentId, reason: error.message }),
               ),

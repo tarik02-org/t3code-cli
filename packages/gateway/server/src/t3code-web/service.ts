@@ -5,9 +5,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 
 import type {
   GatewayStatus,
@@ -19,7 +21,8 @@ import type {
 import { T3CodeWebFailure } from "@t3code-gateway/contracts/schemas";
 
 import { GatewayRuntimeConfig } from "../config.ts";
-import { SecretEncryption } from "../crypto/secret-encryption.ts";
+import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import { SettingsRepository } from "../db/settings-repository.ts";
 import {
   makeReleaseArchiveInstaller,
@@ -57,6 +60,22 @@ type VersionRecord = {
 const GitHubReleases = Schema.Array(GitHubRelease);
 
 const storageFailure = (message: string) => new T3CodeWebFailure({ message });
+
+/** Fails with `message`, logging the cause the wire failure does not carry. */
+const failWith =
+  (message: string) =>
+  (
+    cause:
+      | DatabaseError
+      | HttpClientError.HttpClientError
+      | PlatformError.PlatformError
+      | Schema.SchemaError
+      | SecretEncryptionError,
+  ) =>
+    Effect.logWarning(message).pipe(
+      Effect.annotateLogs({ error: cause["_tag"], reason: cause.message }),
+      Effect.andThen(Effect.fail(storageFailure(message))),
+    );
 
 const selectPreferred = (records: ReadonlyArray<VersionRecord>, pinnedVersion: string | null) => {
   const pinned =
@@ -123,9 +142,7 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
   const bundledChannelRoot = (channel: T3CodeWebChannel) =>
     bundledRoot === null ? null : path.join(bundledRoot, channel);
   const readSettings = settings.get.pipe(
-    Effect.catchTag("DatabaseError", () =>
-      Effect.fail(storageFailure("Could not read T3 Code Web settings")),
-    ),
+    Effect.catchTag("DatabaseError", failWith("Could not read T3 Code Web settings")),
   );
 
   const hasEnvGithubToken = () =>
@@ -153,19 +170,13 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
   const encryptGithubToken = (token: string) =>
     secrets.encrypt(token).pipe(
       Effect.map((encrypted) => encrypted.toString("base64")),
-      Effect.catchTag("SecretEncryptionError", () =>
-        Effect.fail(storageFailure("Could not save the GitHub token")),
-      ),
+      Effect.catchTag("SecretEncryptionError", failWith("Could not save the GitHub token")),
     );
 
   const decryptGithubToken = (stored: string) =>
     secrets
       .decrypt(Buffer.from(stored, "base64"))
-      .pipe(
-        Effect.catchTag("SecretEncryptionError", () =>
-          Effect.fail(storageFailure("Could not read the GitHub token")),
-        ),
-      );
+      .pipe(Effect.catchTag("SecretEncryptionError", failWith("Could not read the GitHub token")));
 
   const listChannelVersions = Effect.fn("T3CodeWebService.listChannelVersions")(function* (
     channel: T3CodeWebChannel,
@@ -279,8 +290,9 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
             updatedAt: DateTime.formatIso(yield* DateTime.now),
           })
           .pipe(
-            Effect.catchTag("DatabaseError", () =>
-              Effect.fail(storageFailure("Could not clear a stale T3 Code version pin")),
+            Effect.catchTag(
+              "DatabaseError",
+              failWith("Could not clear a stale T3 Code version pin"),
             ),
           );
       }
@@ -294,9 +306,7 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
     );
     if (preferred !== undefined) {
       yield* activateRoot(preferred.root).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not activate T3 Code Web")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not activate T3 Code Web")),
       );
     }
   });
@@ -319,33 +329,36 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
     }
     const response = yield* client.get(releasesUrl, { headers }).pipe(
       Effect.catchTag("HttpClientError", (error) =>
-        Effect.fail(
-          error.response === undefined
-            ? storageFailure("Could not check GitHub for T3 Code updates")
-            : new T3CodeWebFailure({
+        error.response === undefined
+          ? failWith("Could not check GitHub for T3 Code updates")(error)
+          : Effect.fail(
+              new T3CodeWebFailure({
                 message: "GitHub did not return a T3 Code release",
                 status: error.response.status,
               }),
-        ),
+            ),
       ),
     );
     const body = yield* response.json.pipe(
-      Effect.catchTag("HttpClientError", () =>
-        Effect.fail(storageFailure("GitHub returned an invalid T3 Code release response")),
+      Effect.catchTag(
+        "HttpClientError",
+        failWith("GitHub returned an invalid T3 Code release response"),
       ),
     );
     const releases =
       channel === "stable"
         ? [
             yield* Schema.decodeUnknownEffect(GitHubRelease)(body).pipe(
-              Effect.catchTag("SchemaError", () =>
-                Effect.fail(storageFailure("GitHub returned an invalid T3 Code release response")),
+              Effect.catchTag(
+                "SchemaError",
+                failWith("GitHub returned an invalid T3 Code release response"),
               ),
             ),
           ]
         : yield* Schema.decodeUnknownEffect(GitHubReleases)(body).pipe(
-            Effect.catchTag("SchemaError", () =>
-              Effect.fail(storageFailure("GitHub returned an invalid T3 Code release response")),
+            Effect.catchTag(
+              "SchemaError",
+              failWith("GitHub returned an invalid T3 Code release response"),
             ),
           );
     // Other prereleases (canary, preview) are built for other hosts and break when served here.
@@ -455,11 +468,7 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
     };
     yield* settings
       .update(nextSettings)
-      .pipe(
-        Effect.catchTag("DatabaseError", () =>
-          Effect.fail(storageFailure("Could not save T3 Code Web settings")),
-        ),
-      );
+      .pipe(Effect.catchTag("DatabaseError", failWith("Could not save T3 Code Web settings")));
     return yield* status();
   });
 
@@ -467,9 +476,7 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
     channel: T3CodeWebChannel,
   ) {
     yield* download(channel).pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not install the T3 Code Web update")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not install the T3 Code Web update")),
     );
     const current = yield* readSettings;
     if (current.pinnedVersions[channel] === null) {
@@ -570,68 +577,46 @@ const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
 
   return {
     initialize: initialize().pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not initialize T3 Code Web versions")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not initialize T3 Code Web versions")),
     ),
     status: status().pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not inspect T3 Code Web versions")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not inspect T3 Code Web versions")),
     ),
     updateSettings: (input: UpdateT3CodeWebSettingsRequest) =>
       updateSettings(input).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not update T3 Code settings")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not update T3 Code settings")),
       ),
     checkForUpdates: (channel: T3CodeWebChannel) =>
       checkForUpdates(channel).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not check T3 Code Web versions")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not check T3 Code Web versions")),
       ),
     listReleases: listReleases().pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not list T3 Code Web releases")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not list T3 Code Web releases")),
     ),
     installRelease: (channel: T3CodeWebChannel, version: string) =>
       installRelease(channel, version).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not install the T3 Code Web release")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not install the T3 Code Web release")),
       ),
     activateVersion: (channel: T3CodeWebChannel, version: string) =>
       activateVersion(channel, version).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not activate the T3 Code Web version")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not activate the T3 Code Web version")),
       ),
     removeVersion: (channel: T3CodeWebChannel, version: string) =>
       removeVersion(channel, version).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.fail(storageFailure("Could not remove the T3 Code Web version")),
-        ),
+        Effect.catchTag("PlatformError", failWith("Could not remove the T3 Code Web version")),
       ),
     setVersionPin: (channel: T3CodeWebChannel, version: string | null) =>
       setVersionPin(channel, version).pipe(
         Effect.catchTags({
-          DatabaseError: () =>
-            Effect.fail(storageFailure("Could not save the T3 Code version pin")),
-          PlatformError: () =>
-            Effect.fail(storageFailure("Could not update the T3 Code version pin")),
+          DatabaseError: failWith("Could not save the T3 Code version pin"),
+          PlatformError: failWith("Could not update the T3 Code version pin"),
         }),
       ),
     garbageCollect: garbageCollect().pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not garbage-collect T3 Code versions")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not garbage-collect T3 Code versions")),
     ),
     runAutomaticUpdate: runAutomaticUpdate().pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(storageFailure("Could not run automatic T3 Code updates")),
-      ),
+      Effect.catchTag("PlatformError", failWith("Could not run automatic T3 Code updates")),
     ),
   };
 });

@@ -271,6 +271,7 @@ const serverLayer = Layer.unwrap(
   }),
 ).pipe(Layer.provide(foundationLayer));
 
+// The outermost boundary: a failure no route answered becomes a 500.
 const serveLayer = HttpRouter.serve(gatewayAppLayer, {
   middleware: (handler) => sessionGuard(handler).pipe(Effect.orDie),
 });

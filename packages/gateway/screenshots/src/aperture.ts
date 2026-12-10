@@ -142,6 +142,7 @@ export const captureScreenshotsWithAperture = Effect.fn("screenshots.aperture.ca
           output,
         }).pipe(Effect.scoped);
       }),
+    // A session left running outlives the script, so failing to end it fails the run.
     (session) =>
       apiClient.del(new URL(`/api/sessions/${session.session.id}`, baseUrl)).pipe(Effect.orDie),
   );

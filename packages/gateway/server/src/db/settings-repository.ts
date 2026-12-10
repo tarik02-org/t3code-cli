@@ -52,11 +52,19 @@ export type GatewaySettings = {
   readonly updatedAt: string;
 };
 
-const invalidSettings = () =>
-  Effect.fail(new DatabaseError({ operation: "settings", reason: "invalidData" }));
+const invalidSettings = (cause?: Schema.SchemaError) =>
+  Effect.fail(
+    new DatabaseError({
+      operation: "settings",
+      reason: "invalidData",
+      ...(cause === undefined ? {} : { cause }),
+    }),
+  );
 
-const decodeGatewaySettings = (rows: unknown): Effect.Effect<GatewaySettings, DatabaseError> =>
-  Schema.decodeUnknownEffect(StoredGatewaySettings)(rows).pipe(
+const decodeGatewaySettings = (
+  rows: ReadonlyArray<typeof gatewaySettings.$inferSelect>,
+): Effect.Effect<GatewaySettings, DatabaseError> =>
+  Schema.decodeEffect(StoredGatewaySettings)(rows).pipe(
     Effect.flatMap((settings) => {
       const updateChannel = settings.find((setting) => setting.key === UPDATE_CHANNEL_KEY);
       const autoUpdate = settings.find((setting) => setting.key === AUTO_UPDATE_KEY);
@@ -121,10 +129,10 @@ const decodeGatewaySettings = (rows: unknown): Effect.Effect<GatewaySettings, Da
               ? updateChannel.updatedAt
               : autoUpdate.updatedAt,
         })),
-        Effect.catchTag("SchemaError", () => invalidSettings()),
+        Effect.catchTag("SchemaError", invalidSettings),
       );
     }),
-    Effect.catchTag("SchemaError", () => invalidSettings()),
+    Effect.catchTag("SchemaError", invalidSettings),
   );
 
 export class SettingsRepository extends Context.Service<

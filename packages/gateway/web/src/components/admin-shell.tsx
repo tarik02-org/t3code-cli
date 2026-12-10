@@ -135,6 +135,8 @@ function T3CodeUpdatesDialog({
   const [keepRecent, setKeepRecent] = useState({ stable: 2, nightly: 2 });
   const [githubToken, setGithubToken] = useState("");
   const [updateResult, setUpdateResult] = useState<"updated" | "none" | null>(null);
+  // Saves run one after another. A failed save is reported by the mutation's `onError`, so the
+  // queue drops it and goes on with the next.
   const settingsQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [removeCandidate, setRemoveCandidate] = useState<{
     readonly channel: T3CodeWebChannel;
