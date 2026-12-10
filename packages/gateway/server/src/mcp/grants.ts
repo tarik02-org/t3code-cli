@@ -16,9 +16,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { hashSessionToken } from "../auth/session.ts";
-import { EnvironmentRepository } from "../db/environment-repository.ts";
+import { EnvironmentStore } from "../db/environment-store.ts";
 import { DatabaseError } from "../db/errors.ts";
-import { McpGrantRepository, type McpGrantRow } from "../db/mcp-grant-repository.ts";
+import { McpGrantStore, type McpGrantRow } from "../db/mcp-grant-store.ts";
 
 const TOKEN_PREFIX = "t3gw_";
 const MAX_LABEL_LENGTH = 100;
@@ -81,8 +81,8 @@ export class McpGrants extends Context.Service<
 >()("@t3code-gateway/server/mcp/grants/McpGrants") {}
 
 export const make = Effect.gen(function* () {
-  const grants = yield* McpGrantRepository;
-  const environments = yield* EnvironmentRepository;
+  const grants = yield* McpGrantStore;
+  const environments = yield* EnvironmentStore;
   const random = yield* SecureRandom.SecureRandom;
   const digests = yield* Digest.Digest;
 

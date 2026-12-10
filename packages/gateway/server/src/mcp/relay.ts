@@ -26,7 +26,7 @@ import { CompanionFollows } from "../companion/follows.ts";
 import { CompanionInbox } from "../companion/inbox.ts";
 import { callCompanionTool, companionTools, isCompanionTool } from "../companion/tools.ts";
 import { CompanionWebhooks } from "../companion/webhooks.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
 import { joinBaseUrl } from "../environments/urls.ts";
 import { GATEWAY_VERSION } from "../version.ts";
 import type { McpCaller } from "./grants.ts";
@@ -198,7 +198,7 @@ export class McpRelay extends Context.Service<
 >()("@t3code-gateway/server/mcp/relay/McpRelay") {}
 
 export const make = Effect.gen(function* () {
-  const environments = yield* EnvironmentRepository;
+  const environments = yield* EnvironmentStore;
   const upstreams = yield* McpUpstreamClients;
   const follows = yield* CompanionFollows;
   const inbox = yield* CompanionInbox;

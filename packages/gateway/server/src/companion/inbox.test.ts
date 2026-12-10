@@ -20,21 +20,15 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { configLayer } from "../config.ts";
-import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
-import {
-  CompanionInboxRepository,
-  layer as companionInboxRepositoryLayer,
-} from "../db/companion-inbox-repository.ts";
-import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
-import {
-  EnvironmentRepository,
-  layer as environmentRepositoryLayer,
-} from "../db/environment-repository.ts";
+import { CompanionFollowStoreLive } from "../db/companion-follow-store.ts";
+import { CompanionInboxStore, CompanionInboxStoreLive } from "../db/companion-inbox-store.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
+import { EnvironmentStore, EnvironmentStoreLive } from "../db/environment-store.ts";
 import { DatabaseError } from "../db/errors.ts";
-import { companionInboxNotices } from "../db/schema.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { CompanionSendError, CompanionUnknownEnvironmentError } from "./error.ts";
 import { make as makeCompanionFollows } from "./follows.ts";
@@ -160,11 +154,11 @@ const makeEnvironments = () => {
 };
 
 const database = Layer.mergeAll(
-  companionFollowRepositoryLayer,
-  companionInboxRepositoryLayer,
-  environmentRepositoryLayer,
+  CompanionFollowStoreLive,
+  CompanionInboxStoreLive,
+  EnvironmentStoreLive,
 ).pipe(
-  Layer.provideMerge(databaseLayer),
+  Layer.provideMerge(GatewayDatabaseLive),
   Layer.provide(
     configLayer.pipe(
       Layer.provide(
@@ -176,8 +170,7 @@ const database = Layer.mergeAll(
 );
 
 const addEnvironments = Effect.gen(function* () {
-  yield* (yield* GatewayDatabase).runMigrations;
-  const repository = yield* EnvironmentRepository;
+  const repository = yield* EnvironmentStore;
   for (const [environmentId, slug] of [
     [recipient.environmentId, "laptop"],
     ["env-b", "build-server"],
@@ -805,13 +798,12 @@ describe("CompanionInbox", () => {
         yield* addEnvironments;
         const environments = makeEnvironments();
         const { inbox } = yield* startInbox(environments);
-        const { db } = yield* GatewayDatabase;
-        const repo = yield* CompanionInboxRepository;
+        const sql = yield* SqlClient.SqlClient;
+        const repo = yield* CompanionInboxStore;
 
         // Insert one corrupt row directly into SQLite alongside one valid notice.
-        yield* db
-          .insert(companionInboxNotices)
-          .values({
+        yield* sql`
+          INSERT INTO companion_inbox_notices ${sql.insert({
             id: "corrupt-1",
             recipientEnvironmentId: recipient.environmentId,
             recipientThreadId: recipient.threadId,
@@ -831,8 +823,8 @@ describe("CompanionInbox", () => {
             createdAt: DateTime.formatIso(at(0)),
             expiresAt: null,
             deliveredAt: null,
-          })
-          .run();
+          })}
+        `;
 
         yield* inbox.enqueue({
           recipient,
@@ -852,7 +844,7 @@ describe("CompanionInbox", () => {
         // Advance past terminal retention and trigger pruning via tick.
         yield* TestClock.adjust(Duration.millis(terminalNoticeRetentionMs + 10_000));
         yield* inbox.tick;
-        const remainingRows = yield* db.select().from(companionInboxNotices).all();
+        const remainingRows = yield* sql`SELECT id FROM companion_inbox_notices`;
         assert.equal(remainingRows.length, 0);
       }).pipe(Effect.scoped, Effect.provide(database)),
   );
@@ -1014,11 +1006,11 @@ describe("CompanionInbox", () => {
   it.effect("does not double-count expired webhook notices when expiry persistence fails", () =>
     Effect.gen(function* () {
       yield* addEnvironments;
-      const realRepo = yield* CompanionInboxRepository;
+      const realRepo = yield* CompanionInboxStore;
       let failOnce = true;
       const flakyRepoLayer = Layer.succeed(
-        CompanionInboxRepository,
-        CompanionInboxRepository.of({
+        CompanionInboxStore,
+        CompanionInboxStore.of({
           ...realRepo,
           expireNoticesWithSummaries: (ids, nowIso, buildSummary) => {
             if (failOnce) {

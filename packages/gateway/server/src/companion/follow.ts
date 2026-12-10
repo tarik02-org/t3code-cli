@@ -1,6 +1,6 @@
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 
-import type { InboxWakeMode } from "../db/schema.ts";
+import type { InboxWakeMode } from "./schema.ts";
 
 /** A thread on one of the gateway's environments, by the environment's id. */
 export interface ThreadRef {

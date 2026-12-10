@@ -58,7 +58,6 @@
         "@vitejs/**",
         "@effect/tsgo",
         "esbuild",
-        "drizzle-kit",
         "@changesets/**"
       ],
       "semanticCommitType": "chore",
@@ -79,14 +78,6 @@
     {
       "matchPackageNames": ["vite-plus", "@voidzero-dev/vite-plus-core"],
       "groupName": "vite-plus"
-    },
-    {
-      "matchPackageNames": ["drizzle-orm", "drizzle-kit"],
-      "groupName": "drizzle",
-      "semanticCommitType": "fix",
-      "labels": ["dependencies", "changeset"],
-      "description": "Skip commit-hash builds such as 1.0.0-rc.5-ab785fc; patches/ is keyed to the installed version",
-      "allowedVersions": "!/-[0-9a-f]{7}$/"
     },
     {
       "description": "Node runs in CI and in the image; keep every pin on the same release",

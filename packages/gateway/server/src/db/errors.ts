@@ -1,7 +1,8 @@
-import { EffectDrizzleQueryError, MigratorInitError } from "drizzle-orm/effect-core/errors";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as Migrator from "effect/sql/Migrator";
 import * as SqlError from "effect/sql/SqlError";
 
 const DatabaseOperation = Schema.Literals([
@@ -22,7 +23,7 @@ const DatabaseOperation = Schema.Literals([
   "companionWebhooks",
 ]);
 
-type DatabaseOperation = typeof DatabaseOperation.Type;
+export type DatabaseOperation = typeof DatabaseOperation.Type;
 
 const DatabaseFailureReason = Schema.Literals([
   "alreadyExists",
@@ -39,9 +40,18 @@ const DatabaseFailureReason = Schema.Literals([
   "unknown",
 ]);
 
-type DatabaseFailureReason = typeof DatabaseFailureReason.Type;
+export type DatabaseFailureReason = typeof DatabaseFailureReason.Type;
 
-const databaseMessage = (operation: DatabaseOperation, reason: DatabaseFailureReason) => {
+const MigrationErrorSchema = Schema.instanceOf(Migrator.MigrationError);
+const PlatformErrorSchema = Schema.instanceOf(PlatformError.PlatformError);
+const BadArgumentSchema = Schema.instanceOf(PlatformError.BadArgument);
+const SchemaErrorSchema = Schema.instanceOf(Schema.SchemaError);
+
+const databaseMessage = (
+  operation: DatabaseOperation,
+  reason: DatabaseFailureReason,
+  detail: string | undefined,
+) => {
   if (operation === "ensureDirectory") {
     return `Database directory setup failed: ${reason}`;
   }
@@ -49,6 +59,9 @@ const databaseMessage = (operation: DatabaseOperation, reason: DatabaseFailureRe
     return `Opening the database failed: ${reason}`;
   }
   if (operation === "migrate") {
+    if (detail !== undefined) {
+      return `Database migration failed: ${detail}`;
+    }
     return `Database migration failed: ${reason}`;
   }
   return `Database ${operation} operation failed: ${reason}`;
@@ -58,19 +71,19 @@ export class DatabaseError extends Schema.TaggedError<DatabaseError>()("Database
   operation: DatabaseOperation,
   reason: DatabaseFailureReason,
   path: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(
     Schema.Union([
-      EffectDrizzleQueryError,
-      MigratorInitError,
       SqlError.SqlError,
-      Schema.instanceOf(PlatformError.PlatformError),
-      Schema.instanceOf(PlatformError.BadArgument),
-      Schema.instanceOf(Schema.SchemaError),
+      MigrationErrorSchema,
+      PlatformErrorSchema,
+      BadArgumentSchema,
+      SchemaErrorSchema,
     ]),
   ),
 }) {
   override get message() {
-    return databaseMessage(this.operation, this.reason);
+    return databaseMessage(this.operation, this.reason, this.detail);
   }
 }
 
@@ -81,10 +94,7 @@ export const reasonFromPlatformError = (
   if (tag === "AlreadyExists") {
     return "alreadyExists";
   }
-  if (tag === "BadArgument") {
-    return "badArgument";
-  }
-  if (tag === "BadResource") {
+  if (tag === "BadArgument" || tag === "BadResource") {
     return "badArgument";
   }
   if (tag === "Busy") {
@@ -105,7 +115,7 @@ export const reasonFromPlatformError = (
   return "unknown";
 };
 
-const reasonFromSqlError = (error: SqlError.SqlError): DatabaseFailureReason => {
+export const reasonFromSqlError = (error: SqlError.SqlError): DatabaseFailureReason => {
   const tag = error.reason["_tag"];
   if (tag === "ConnectionError") {
     return "connection";
@@ -119,29 +129,43 @@ const reasonFromSqlError = (error: SqlError.SqlError): DatabaseFailureReason => 
   return "query";
 };
 
-export const queryError = (operation: DatabaseOperation, error: EffectDrizzleQueryError) =>
-  Effect.fail(
-    new DatabaseError({
-      operation,
-      reason: "query",
-      cause: error,
-    }),
-  );
-
-export const migrationError = {
-  EffectDrizzleQueryError: (error: EffectDrizzleQueryError) =>
+export const storeErrors = (operation: DatabaseOperation) => ({
+  SqlError: (error: SqlError.SqlError) =>
     Effect.fail(
       new DatabaseError({
-        operation: "migrate",
-        reason: "query",
+        operation,
+        reason: reasonFromSqlError(error),
         cause: error,
       }),
     ),
-  MigratorInitError: (error: MigratorInitError) =>
+  SchemaError: (error: Schema.SchemaError) =>
+    Effect.fail(
+      new DatabaseError({
+        operation,
+        reason: "invalidData",
+        cause: error,
+      }),
+    ),
+});
+
+export const storeSingleErrors = (operation: DatabaseOperation) => ({
+  ...storeErrors(operation),
+  NoSuchElementError: (_error: Cause.NoSuchElementError) =>
+    Effect.fail(
+      new DatabaseError({
+        operation,
+        reason: "notFound",
+      }),
+    ),
+});
+
+export const migrationErrors = {
+  MigrationError: (error: Migrator.MigrationError) =>
     Effect.fail(
       new DatabaseError({
         operation: "migrate",
         reason: "migrationInit",
+        detail: error.message,
         cause: error,
       }),
     ),
@@ -155,7 +179,7 @@ export const migrationError = {
     ),
 };
 
-export const openError = (path: string) => ({
+export const openErrors = (path: string) => ({
   SqlError: (error: SqlError.SqlError) =>
     Effect.fail(
       new DatabaseError({

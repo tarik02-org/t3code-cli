@@ -23,8 +23,8 @@ import {
 import * as NodeHost from "@tarik02/t3code-client/node";
 import { subscribe as subscribeEnvironment } from "@tarik02/t3code-client/rpc";
 
-import { EnvironmentClientSessionRepository } from "../db/environment-client-session-repository.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+import { EnvironmentClientSessionStore } from "../db/environment-client-session-store.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
 import { DatabaseError } from "../db/errors.ts";
 import { AdminTokenRotation } from "./admin-token-rotation.ts";
 import { CLIENT_SESSIONS_RECONCILE_INTERVAL, CLIENT_SESSIONS_RETRY_INTERVAL } from "./constants.ts";
@@ -69,8 +69,8 @@ export class EnvironmentClientSessions extends Context.Service<
 >()("@t3code-gateway/server/environments/client-sessions/EnvironmentClientSessions") {}
 
 export const make = Effect.gen(function* () {
-  const environments = yield* EnvironmentRepository;
-  const cache = yield* EnvironmentClientSessionRepository;
+  const environments = yield* EnvironmentStore;
+  const cache = yield* EnvironmentClientSessionStore;
   const adminTokens = yield* AdminTokenRotation;
   const watchers = yield* FiberMap.make<string>();
   const watchedEndpoints = new Map<string, string>();

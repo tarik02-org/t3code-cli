@@ -23,7 +23,7 @@ import { T3CodeWebFailure } from "@t3code-gateway/contracts/schemas";
 import { GatewayRuntimeConfig } from "../config.ts";
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
-import { SettingsRepository } from "../db/settings-repository.ts";
+import { SettingsStore } from "../db/settings-store.ts";
 import {
   makeReleaseArchiveInstaller,
   releaseAssetName,
@@ -123,7 +123,7 @@ export class T3CodeWebService extends Context.Service<
 
 const makeT3CodeWebService = Effect.fn("makeT3CodeWebService")(function* () {
   const config = yield* GatewayRuntimeConfig;
-  const settings = yield* SettingsRepository;
+  const settings = yield* SettingsStore;
   const secrets = yield* SecretEncryption;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

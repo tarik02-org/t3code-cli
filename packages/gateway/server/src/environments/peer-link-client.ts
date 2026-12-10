@@ -18,7 +18,7 @@ import { EnvironmentId, WS_METHODS } from "@tarik02/t3code-client/contracts";
 import * as NodeHost from "@tarik02/t3code-client/node";
 import { RpcPermissionGuard, requestGuarded } from "@tarik02/t3code-client/rpc";
 
-import type { EnvironmentRow } from "../db/environment-repository.ts";
+import type { EnvironmentRow } from "../db/environment-store.ts";
 import type { SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import { AdminTokenRotation } from "./admin-token-rotation.ts";

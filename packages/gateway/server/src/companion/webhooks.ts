@@ -17,12 +17,12 @@ import * as Semaphore from "effect/Semaphore";
 import { GatewayCrypto, type GatewayCryptoError } from "../crypto/gateway-crypto.ts";
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import {
-  CompanionWebhookRepository,
+  CompanionWebhookStore,
   type CompanionWebhookRow,
   type WebhookBatchConfig,
-} from "../db/companion-webhook-repository.ts";
+} from "../db/companion-webhook-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
-import type { InboxOnSettled, InboxWakeMode, WebhookVerifyMode } from "../db/schema.ts";
+import type { InboxOnSettled, InboxWakeMode, WebhookVerifyMode } from "./schema.ts";
 import { CompanionEnvironments } from "./environments.ts";
 import {
   type CompanionEnvironmentError,
@@ -443,7 +443,7 @@ const checkWindowLimit = (
 export const make = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
   const inbox = yield* CompanionInbox;
-  const repository = yield* CompanionWebhookRepository;
+  const repository = yield* CompanionWebhookStore;
   const encryption = yield* SecretEncryption;
   const crypto = yield* GatewayCrypto;
   const onceLock = yield* Semaphore.make(1);

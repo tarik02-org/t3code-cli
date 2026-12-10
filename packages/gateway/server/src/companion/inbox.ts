@@ -17,14 +17,14 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import {
-  CompanionInboxRepository,
+  CompanionInboxStore,
   type EnqueueNoticeResult,
   type InboxNoticeHeader,
   type UndeliveredSourceEntry,
-} from "../db/companion-inbox-repository.ts";
-import type { WebhookBatchConfig } from "../db/companion-webhook-repository.ts";
+} from "../db/companion-inbox-store.ts";
+import type { WebhookBatchConfig } from "../db/companion-webhook-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
-import type { InboxNoticeSource, InboxOnSettled, InboxWakeMode } from "../db/schema.ts";
+import type { InboxNoticeSource, InboxOnSettled, InboxWakeMode } from "./schema.ts";
 import { CompanionEnvironments } from "./environments.ts";
 import { InboxPayloadCodecError } from "./error.ts";
 import { type ThreadRef, threadRefKey } from "./follow.ts";
@@ -265,7 +265,7 @@ export class CompanionInbox extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
-  const repository = yield* CompanionInboxRepository;
+  const repository = yield* CompanionInboxStore;
   const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
   const nextId = Option.isSome(random) ? random.value.uuidV4() : Effect.sync(() => randomUUID());
   const lock = yield* Semaphore.make(1);

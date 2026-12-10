@@ -7,7 +7,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
-import type { InboxWakeMode } from "../db/schema.ts";
+import type { InboxWakeMode } from "./schema.ts";
 import type {
   CompanionEnvironmentError,
   CompanionSendError,

@@ -10,12 +10,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "vite-plus/test";
 
 import { configLayer } from "../config.ts";
-import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
-import { layer as peerLinkRepositoryLayer } from "../db/environment-peer-link-repository.ts";
-import {
-  EnvironmentRepository,
-  layer as environmentRepositoryLayer,
-} from "../db/environment-repository.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
+import { EnvironmentPeerLinkStoreLive } from "../db/environment-peer-link-store.ts";
+import { EnvironmentStore, EnvironmentStoreLive } from "../db/environment-store.ts";
 import { PeerLinkClient, type PeerLinkListing } from "./peer-link-client.ts";
 import { EnvironmentPeerLinks, layer as peerLinksLayer } from "./peer-links.ts";
 
@@ -128,9 +125,7 @@ const makeWorld = () => {
 type World = ReturnType<typeof makeWorld>;
 
 const run = <A, E>(
-  test: (
-    world: World,
-  ) => Effect.Effect<A, E, EnvironmentPeerLinks | EnvironmentRepository | GatewayDatabase>,
+  test: (world: World) => Effect.Effect<A, E, EnvironmentPeerLinks | EnvironmentStore>,
 ) => {
   const world = makeWorld();
   const foundation = Layer.mergeAll(
@@ -146,19 +141,16 @@ const run = <A, E>(
     ),
     NodeServices.layer,
   );
-  const repositories = Layer.mergeAll(environmentRepositoryLayer, peerLinkRepositoryLayer).pipe(
-    Layer.provideMerge(databaseLayer),
+  const stores = Layer.mergeAll(EnvironmentStoreLive, EnvironmentPeerLinkStoreLive).pipe(
+    Layer.provideMerge(GatewayDatabaseLive),
   );
   const testLayer = peerLinksLayer.pipe(
     Layer.provideMerge(Layer.succeed(PeerLinkClient, world.client)),
-    Layer.provideMerge(repositories),
+    Layer.provideMerge(stores),
     Layer.provideMerge(foundation),
   );
   return Effect.runPromise(
-    Effect.gen(function* () {
-      yield* (yield* GatewayDatabase).runMigrations;
-      return yield* test(world);
-    }).pipe(Effect.provide(Layer.merge(testLayer, TestClock.layer()))),
+    test(world).pipe(Effect.provide(Layer.merge(testLayer, TestClock.layer()))),
   );
 };
 
@@ -171,7 +163,7 @@ const addEnvironment = (
   Effect.gen(function* () {
     world.environments.set(environmentId, { up: true, hangs: false, links: new Map() });
     const timestamp = DateTime.formatIso(yield* DateTime.now);
-    yield* (yield* EnvironmentRepository).createEnvironment({
+    yield* (yield* EnvironmentStore).createEnvironment({
       environmentId,
       slug: environmentId,
       label: environmentId.toUpperCase(),
@@ -320,7 +312,7 @@ describe("keeping links alive", () => {
         yield* addEnvironment(world, "beta");
         yield* setPair("alpha", "beta", "read-only");
         yield* reconcile;
-        const environments = yield* EnvironmentRepository;
+        const environments = yield* EnvironmentStore;
         const beta = yield* environments.findEnvironment("beta");
         if (beta === undefined) {
           return expect.unreachable();
@@ -392,7 +384,7 @@ describe("unlinking", () => {
         });
         yield* setPair("alpha", "beta", "read-only");
         yield* reconcile;
-        yield* (yield* EnvironmentRepository).deleteEnvironment("beta");
+        yield* (yield* EnvironmentStore).deleteEnvironment("beta");
 
         yield* reconcile;
 
@@ -422,7 +414,7 @@ describe("unlinking", () => {
         yield* setPair("alpha", "beta", "read-only");
         yield* reconcile;
         world.environment("alpha").up = false;
-        yield* (yield* EnvironmentRepository).deleteEnvironment("beta");
+        yield* (yield* EnvironmentStore).deleteEnvironment("beta");
         yield* reconcile;
         world.environment("alpha").up = true;
 

@@ -12,9 +12,9 @@ import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 
-import { CompanionFollowRepository } from "../db/companion-follow-repository.ts";
+import { CompanionFollowStore } from "../db/companion-follow-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
-import type { InboxWakeMode } from "../db/schema.ts";
+import type { InboxWakeMode } from "./schema.ts";
 import { CompanionEnvironments } from "./environments.ts";
 import {
   type CompanionEnvironmentError,
@@ -133,7 +133,7 @@ export class CompanionFollows extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
-  const repository = yield* CompanionFollowRepository;
+  const repository = yield* CompanionFollowStore;
   const inbox = yield* CompanionInbox;
   const lock = yield* Semaphore.make(1);
   const locked = Semaphore.withPermits(lock, 1);

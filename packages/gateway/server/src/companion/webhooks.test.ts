@@ -28,16 +28,16 @@ import * as TestClock from "effect/testing/TestClock";
 import { configLayer } from "../config.ts";
 import { layer as nodeGatewayCryptoLayer } from "../crypto/node-gateway-crypto.ts";
 import { layer as secretEncryptionLayer } from "../crypto/secret-encryption.ts";
-import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
-import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
-import { layer as companionWebhookRepositoryLayer } from "../db/companion-webhook-repository.ts";
-import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
+import { CompanionFollowStoreLive } from "../db/companion-follow-store.ts";
+import { CompanionInboxStoreLive } from "../db/companion-inbox-store.ts";
+import { CompanionWebhookStoreLive } from "../db/companion-webhook-store.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
 import {
-  EnvironmentRepository,
+  EnvironmentStore,
   type EnvironmentRow,
-  layer as environmentRepositoryLayer,
-} from "../db/environment-repository.ts";
-import type { InboxWakeMode } from "../db/schema.ts";
+  EnvironmentStoreLive,
+} from "../db/environment-store.ts";
+import type { InboxWakeMode } from "./schema.ts";
 import { handleWebhookRequest, WEBHOOK_INGEST_ROUTE } from "../http/webhook-routes.ts";
 import type { McpCaller } from "../mcp/grants.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
@@ -225,22 +225,15 @@ const makeHarness = () =>
         ),
       ),
     );
-    const dbLayer = Layer.effect(
-      GatewayDatabase,
-      Effect.gen(function* () {
-        const database = yield* GatewayDatabase;
-        yield* database.runMigrations;
-        return database;
-      }),
-    ).pipe(Layer.provide(databaseLayer), Layer.provide(config), Layer.provide(platform));
+    const dbLayer = GatewayDatabaseLive.pipe(Layer.provide(config), Layer.provide(platform));
     const secrets = secretEncryptionLayer.pipe(Layer.provide(config), Layer.provide(platform));
     const environments = makeEnvironments();
 
     const repos = Layer.mergeAll(
-      environmentRepositoryLayer,
-      companionFollowRepositoryLayer,
-      companionInboxRepositoryLayer,
-      companionWebhookRepositoryLayer,
+      EnvironmentStoreLive,
+      CompanionFollowStoreLive,
+      CompanionInboxStoreLive,
+      CompanionWebhookStoreLive,
     ).pipe(Layer.provideMerge(dbLayer));
 
     const inboxLayer = companionInboxLayer.pipe(
@@ -269,7 +262,7 @@ const makeHarness = () =>
 
     yield* runWithContext(
       Effect.gen(function* () {
-        const envRepo = yield* EnvironmentRepository;
+        const envRepo = yield* EnvironmentStore;
         for (const [environmentId, slug] of [
           [recipient.environmentId, "laptop"],
           [target.environmentId, "build-server"],

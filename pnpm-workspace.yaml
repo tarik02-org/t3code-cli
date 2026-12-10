@@ -64,8 +64,6 @@ catalog:
   "@tailwindcss/vite": ^4.3.5
   "@total-typescript/shoehorn": ^0.1.2
   class-variance-authority: ^0.7.1
-  drizzle-kit: 1.0.0-rc.6
-  drizzle-orm: 1.0.0-rc.6
   fflate: ^0.8.3
   lucide-react: ^1.81.0
   marked: ^18.4.0

@@ -3,7 +3,7 @@ import { fromPartial } from "@total-typescript/shoehorn";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 
-import type { EnvironmentRow } from "../db/environment-repository.ts";
+import type { EnvironmentRow } from "../db/environment-store.ts";
 import type { McpCaller } from "../mcp/grants.ts";
 import type { CompanionFollows } from "./follows.ts";
 import { callCompanionTool, FOLLOW_TOOL } from "./tools.ts";

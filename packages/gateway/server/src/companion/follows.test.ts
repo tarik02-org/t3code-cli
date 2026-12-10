@@ -21,13 +21,10 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { configLayer } from "../config.ts";
-import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
-import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
-import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
-import {
-  EnvironmentRepository,
-  layer as environmentRepositoryLayer,
-} from "../db/environment-repository.ts";
+import { CompanionFollowStoreLive } from "../db/companion-follow-store.ts";
+import { CompanionInboxStoreLive } from "../db/companion-inbox-store.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
+import { EnvironmentStore, EnvironmentStoreLive } from "../db/environment-store.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { make as makeCompanionFollows } from "./follows.ts";
 import { CompanionInbox, make as makeCompanionInbox } from "./inbox.ts";
@@ -124,11 +121,11 @@ const shell = (id: string, overrides: Partial<OrchestrationV2ThreadShell>) =>
   });
 
 const database = Layer.mergeAll(
-  companionFollowRepositoryLayer,
-  companionInboxRepositoryLayer,
-  environmentRepositoryLayer,
+  CompanionFollowStoreLive,
+  CompanionInboxStoreLive,
+  EnvironmentStoreLive,
 ).pipe(
-  Layer.provideMerge(databaseLayer),
+  Layer.provideMerge(GatewayDatabaseLive),
   Layer.provide(
     configLayer.pipe(
       Layer.provide(
@@ -140,8 +137,7 @@ const database = Layer.mergeAll(
 );
 
 const addEnvironments = Effect.gen(function* () {
-  yield* (yield* GatewayDatabase).runMigrations;
-  const repository = yield* EnvironmentRepository;
+  const repository = yield* EnvironmentStore;
   for (const [environmentId, slug] of [
     [follower.environmentId, "laptop"],
     [target.environmentId, "build-server"],
