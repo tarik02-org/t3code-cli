@@ -49,6 +49,11 @@ const tickTimeout = Duration.seconds(60);
 /** How long a wake that failed waits before it is tried again. */
 const retryDelay = Duration.seconds(30);
 const deliveryTimeout = Duration.seconds(30);
+/**
+ * Maximum time a sent wake suppresses new wakes without observing the recipient finish a turn,
+ * so a lost wake or missed shell update can never wedge new notices indefinitely.
+ */
+const wakeInFlightGraceMs = 2 * 60 * 1_000;
 /** How long delivered/expired rows stay in SQLite for crash-window dedupe before pruning. */
 export const terminalNoticeRetentionMs = 60 * 60 * 1_000;
 const pruneIntervalMs = 10 * 60 * 1_000;
@@ -285,6 +290,16 @@ export const make = Effect.gen(function* () {
   const settledCache = new Map<string, boolean>();
   /** When a failed wake for a recipient thread will be retried. */
   const retryAt = new Map<string, number>();
+  /** Tracks a sent wake until the recipient finishes its woken turn, drains yield, or the grace window expires. */
+  const activeWake = new Map<
+    string,
+    {
+      readonly sentAtMs: number;
+      readonly beforeRunId: string | null;
+      readonly beforeCompletedAtMs: number | null;
+      readonly sawRunning: boolean;
+    }
+  >();
   /** Whether a recipient's latest message asks the user, cached by shell updatedAt. */
   const askedUser = new Map<string, { readonly version: number; readonly awaits: boolean }>();
   const waiters = new Map<string, Waiter>();
@@ -294,7 +309,50 @@ export const make = Effect.gen(function* () {
     seen.delete(key);
     settledCache.delete(key);
     retryAt.delete(key);
+    activeWake.delete(key);
     askedUser.delete(key);
+  };
+
+  const updateActiveWakeOnShell = (
+    key: string,
+    shell: OrchestrationV2ThreadShell,
+    nowMs: number,
+  ) => {
+    const wake = activeWake.get(key);
+    if (wake === undefined) {
+      return;
+    }
+    if (inTurn(shell, nowMs)) {
+      if (!wake.sawRunning) {
+        activeWake.set(key, { ...wake, sawRunning: true });
+      }
+      return;
+    }
+    const completedAtMs =
+      shell.latestRunCompletedAt === null || shell.latestRunCompletedAt === undefined
+        ? null
+        : DateTime.toEpochMillis(shell.latestRunCompletedAt);
+    const advancedRun =
+      (shell.latestRunId !== null &&
+        shell.latestRunId !== undefined &&
+        shell.latestRunId !== wake.beforeRunId) ||
+      (completedAtMs !== null &&
+        (wake.beforeCompletedAtMs === null || completedAtMs > wake.beforeCompletedAtMs));
+    if (wake.sawRunning || advancedRun) {
+      activeWake.delete(key);
+    }
+  };
+
+  const isWakeInFlight = (key: string, nowMs: number): boolean => {
+    const wake = activeWake.get(key);
+    if (wake === undefined) {
+      return false;
+    }
+    if (nowMs - wake.sentAtMs >= wakeInFlightGraceMs) {
+      activeWake.delete(key);
+      return false;
+    }
+    return true;
   };
 
   /** Loads and decodes payloads for `headers`, logging and deleting any corrupt rows. */
@@ -571,6 +629,7 @@ export const make = Effect.gen(function* () {
     });
     if (taken) {
       retryAt.delete(threadRefKey(waiter.ref));
+      activeWake.delete(threadRefKey(waiter.ref));
     } else {
       // Waiter timed out between the isDone check and succeed: put rows back so nothing is lost.
       yield* repository
@@ -758,6 +817,11 @@ export const make = Effect.gen(function* () {
         retryAt.delete(key);
       }
     }
+    for (const key of activeWake.keys()) {
+      if (!recipients.has(key)) {
+        activeWake.delete(key);
+      }
+    }
 
     for (const [key, recipient] of recipients) {
       // Phase 1: under lock, re-read fresh recipient state and hand directly to a waiter if yielding.
@@ -776,7 +840,8 @@ export const make = Effect.gen(function* () {
             return { kind: "done" as const };
           }
           const needsSettledCheck = ready.some((record) => record.onSettled !== "deliver");
-          const hasOutstandingWake = records.some((record) => record.deliveryState === "woken");
+          const hasPendingNotice = ready.some((record) => record.deliveryState === "pending");
+          const wakeBlocked = !hasPendingNotice || isWakeInFlight(key, currentNowMs);
           const recipientInTurn = shell !== undefined && inTurn(shell, currentNowMs);
           const wantsSteer =
             ready.length > 0 && ready.every((record) => record.wakeMode === "steer");
@@ -784,7 +849,7 @@ export const make = Effect.gen(function* () {
             const route = deliveryRoute({
               yielding: false,
               inTurn: recipientInTurn,
-              coolingDown: hasOutstandingWake || (retryAt.get(key) ?? 0) > currentNowMs,
+              coolingDown: wakeBlocked || (retryAt.get(key) ?? 0) > currentNowMs,
               steer: wantsSteer,
             });
             if (route === "hold") {
@@ -859,14 +924,15 @@ export const make = Effect.gen(function* () {
               return null;
             }
           }
-          const hasOutstandingWake = records.some((record) => record.deliveryState === "woken");
+          const hasPendingNotice = deliverable.some((record) => record.deliveryState === "pending");
+          const wakeBlocked = !hasPendingNotice || isWakeInFlight(key, currentNowMs);
           const recipientInTurn = shell !== undefined && inTurn(shell, currentNowMs);
           const wantsSteer =
             deliverable.length > 0 && deliverable.every((record) => record.wakeMode === "steer");
           const route = deliveryRoute({
             yielding: false,
             inTurn: recipientInTurn,
-            coolingDown: hasOutstandingWake || (retryAt.get(key) ?? 0) > currentNowMs,
+            coolingDown: wakeBlocked || (retryAt.get(key) ?? 0) > currentNowMs,
             steer: wantsSteer,
           });
           if (route !== "send") {
@@ -876,6 +942,11 @@ export const make = Effect.gen(function* () {
             ready: deliverable,
             wakeMode: wantsSteer ? ("steer" as const) : ("queue" as const),
             nowMs: currentNowMs,
+            beforeRunId: shell?.latestRunId ?? null,
+            beforeCompletedAtMs:
+              shell?.latestRunCompletedAt === null || shell?.latestRunCompletedAt === undefined
+                ? null
+                : DateTime.toEpochMillis(shell.latestRunCompletedAt),
           };
         }),
       );
@@ -891,9 +962,24 @@ export const make = Effect.gen(function* () {
         } else if (outcome !== "nothing") {
           retryAt.delete(key);
           yield* locked(
-            repository
-              .markWoken(toWake.ready.map((record) => record.id))
-              .pipe(logDatabaseError("mark woken in")),
+            Effect.gen(function* () {
+              yield* repository
+                .markWoken(toWake.ready.map((record) => record.id))
+                .pipe(logDatabaseError("mark woken in"));
+              if (outcome === "sent") {
+                const wakeNowMs = yield* Clock.currentTimeMillis;
+                activeWake.set(key, {
+                  sentAtMs: wakeNowMs,
+                  beforeRunId: toWake.beforeRunId,
+                  beforeCompletedAtMs: toWake.beforeCompletedAtMs,
+                  sawRunning: false,
+                });
+                const latestShell = seen.get(key);
+                if (latestShell !== undefined) {
+                  updateActiveWakeOnShell(key, latestShell, wakeNowMs);
+                }
+              }
+            }),
           );
           yield* Effect.logInfo(`Companion woke ${key} for ${toWake.ready.length} notices`);
         }
@@ -954,6 +1040,7 @@ export const make = Effect.gen(function* () {
                 .filter((entry) => claimedSet.has(entry.id))
                 .map((entry) => entry.payload);
               retryAt.delete(key);
+              activeWake.delete(key);
               return {
                 kind: "immediate" as const,
                 result: {
@@ -994,10 +1081,12 @@ export const make = Effect.gen(function* () {
   ) {
     yield* locked(
       Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
         for (const shell of list.threads) {
           const key = threadRefKey({ environmentId, threadId: shell.id });
           seen.set(key, shell);
           settledCache.delete(key);
+          updateActiveWakeOnShell(key, shell, nowMs);
         }
         for (const shell of list.archivedThreads) {
           const ref = { environmentId, threadId: shell.id };
@@ -1011,6 +1100,11 @@ export const make = Effect.gen(function* () {
         for (const key of retryAt.keys()) {
           if (key.startsWith(prefix)) {
             retryAt.delete(key);
+          }
+        }
+        for (const key of activeWake.keys()) {
+          if (key.startsWith(prefix)) {
+            activeWake.delete(key);
           }
         }
       }),
@@ -1029,8 +1123,10 @@ export const make = Effect.gen(function* () {
             .pipe(logDatabaseError("clear archived thread in"));
           return;
         }
+        const nowMs = yield* Clock.currentTimeMillis;
         seen.set(key, shell);
         settledCache.delete(key);
+        updateActiveWakeOnShell(key, shell, nowMs);
       }),
     );
 
@@ -1089,6 +1185,11 @@ export const make = Effect.gen(function* () {
         for (const key of retryAt.keys()) {
           if (key.startsWith(prefix)) {
             retryAt.delete(key);
+          }
+        }
+        for (const key of activeWake.keys()) {
+          if (key.startsWith(prefix)) {
+            activeWake.delete(key);
           }
         }
         for (const key of askedUser.keys()) {
