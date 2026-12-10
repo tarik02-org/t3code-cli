@@ -25,6 +25,11 @@ import { layer as mcpUpstreamCredentialRepositoryLayer } from "../db/mcp-upstrea
 import { layer as mcpGrantRepositoryLayer } from "../db/mcp-grant-repository.ts";
 import { layer as mcpGrantsLayer } from "../mcp/grants.ts";
 import { layer as mcpRelayLayer } from "../mcp/relay.ts";
+import { layer as mcpUpstreamClientsLayer } from "../mcp/upstream-clients.ts";
+import { layer as companionEnvironmentsLayer } from "../companion/environments-live.ts";
+import { CompanionFollows, layer as companionFollowsLayer } from "../companion/follows.ts";
+import { runCompanionWatcher } from "../companion/watcher.ts";
+import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
 import { layer as mcpOAuthLayer } from "../mcp/oauth.ts";
 import { layer as mcpOAuthRoutesLayer } from "./mcp-oauth-routes.ts";
 import { layer as mcpRoutesLayer } from "./mcp-routes.ts";
@@ -116,8 +121,26 @@ const mcpOAuthLiveLayer = mcpOAuthLayer.pipe(
   Layer.provide(foundationLayer),
 );
 
-const mcpRelayLiveLayer = mcpRelayLayer.pipe(
+const mcpUpstreamClientsLiveLayer = mcpUpstreamClientsLayer.pipe(
   Layer.provide(mcpUpstreamCredentialsLiveLayer),
+);
+
+const companionEnvironmentsLiveLayer = companionEnvironmentsLayer.pipe(
+  Layer.provide(mcpUpstreamClientsLiveLayer),
+  Layer.provide(adminTokenRotationLiveLayer),
+  Layer.provide(NodeHttpClient.layerFetch),
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+  Layer.provide(environmentRepositoryLiveLayer),
+);
+
+const companionFollowsLiveLayer = companionFollowsLayer.pipe(
+  Layer.provide(companionEnvironmentsLiveLayer),
+  Layer.provide(companionFollowRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+);
+
+const mcpRelayLiveLayer = mcpRelayLayer.pipe(
+  Layer.provide(mcpUpstreamClientsLiveLayer),
+  Layer.provide(companionFollowsLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
   Layer.provide(environmentRepositoryLiveLayer),
 );
@@ -179,8 +202,13 @@ const bootstrapLayer = Layer.effectDiscard(
     );
     const clientSessions = yield* EnvironmentClientSessions;
     yield* clientSessions.run;
+    const companion = yield* CompanionFollows;
+    yield* Effect.forkScoped(companion.run, { startImmediately: true });
+    yield* Effect.forkScoped(runCompanionWatcher, { startImmediately: true });
   }),
 ).pipe(
+  Layer.provide(companionFollowsLiveLayer),
+  Layer.provide(companionEnvironmentsLiveLayer),
   Layer.provide(traefikLiveLayer),
   Layer.provide(authLiveLayer),
   Layer.provide(adminTokenRotationLiveLayer),
