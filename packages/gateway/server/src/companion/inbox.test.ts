@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadShellSnapshot,
   RunId,
 } from "@tarik02/t3code-client/contracts";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -95,23 +96,27 @@ const makeShell = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = 
 const makeEnvironments = () => {
   const sent: Array<SentWake> = [];
   let offlineMode: "online" | "unavailable" | "send-failed" = "online";
+  // While set, thread reads wait for it.
+  const gate: { current: Deferred.Deferred<void> | null } = { current: null };
 
   const environment = (environmentId: string): CompanionEnvironment => ({
     environmentId,
     slug: environmentId === recipient.environmentId ? "laptop" : "build-server",
     readThread: (threadId) =>
-      Effect.succeed(
-        fromPartial<OrchestrationV2ThreadProjection>({
-          thread: fromPartial({
-            id: threadId,
-            title: "Recipient",
-            archivedAt: null,
-            deletedAt: null,
+      (gate.current === null ? Effect.void : Deferred.await(gate.current)).pipe(
+        Effect.as(
+          fromPartial<OrchestrationV2ThreadProjection>({
+            thread: fromPartial({
+              id: threadId,
+              title: "Recipient",
+              archivedAt: null,
+              deletedAt: null,
+            }),
+            runs: [],
+            runtimeRequests: [],
+            messages: [],
           }),
-          runs: [],
-          runtimeRequests: [],
-          messages: [],
-        }),
+        ),
       ),
     watchShell: Stream.empty,
     sendAgentMessage: (input) =>
@@ -146,6 +151,7 @@ const makeEnvironments = () => {
 
   return {
     sent,
+    gate,
     setOfflineMode: (mode: typeof offlineMode) => {
       offlineMode = mode;
     },
@@ -902,6 +908,107 @@ describe("CompanionInbox", () => {
           },
         ]);
       }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "delivers a skip-if-settled event to a thread unsettled while the wake was checked",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { settledOverride: null, settledAt: at(0) }),
+        );
+        const gate = yield* Deferred.make<void>();
+        environments.gate.current = gate;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* inbox.enqueue({
+          recipient,
+          source: "webhook",
+          sourceId: "hook-settled",
+          sourceLabel: "ci-hook",
+          kind: "webhook",
+          payload: {
+            kind: "webhook",
+            untrustedExternalData: true,
+            warning: WEBHOOK_UNTRUSTED_WARNING,
+            hookId: "hook-settled",
+            hookName: "ci-hook",
+            receivedAt: DateTime.formatIso(at(nowMs)),
+            headers: {},
+            payload: { ok: true },
+            truncated: false,
+          },
+          access: "full-access",
+          requestId: "req-settled",
+          onSettled: "skip",
+        });
+        // The tick saw a settled thread and now waits reading it; meanwhile the user unsettles it.
+        yield* pass(2);
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { settledOverride: null, settledAt: null }),
+        );
+        environments.gate.current = null;
+        yield* Deferred.succeed(gate, undefined);
+        yield* pass(5);
+        assert.equal(environments.sent.length, 1);
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.deepStrictEqual(
+          drained.notices.map((notice) => notice.kind),
+          ["webhook"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect("wakes for each expiry summary under a request id of its own", () =>
+    Effect.gen(function* () {
+      yield* addEnvironments;
+      const environments = makeEnvironments();
+      const { inbox } = yield* startInbox(environments);
+      yield* inbox.ingest(recipient.environmentId, makeShell(recipient.threadId));
+
+      // Each round: one event expires while the recipient's environment refuses sends, so the
+      // summary "1 event expired" alone wakes it once the environment is back.
+      for (const round of [1, 2]) {
+        environments.setOfflineMode("send-failed");
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* inbox.enqueue({
+          recipient,
+          source: "webhook",
+          sourceId: "hook-expiring",
+          sourceLabel: "ci-hook",
+          kind: "webhook",
+          payload: {
+            kind: "webhook",
+            untrustedExternalData: true,
+            warning: WEBHOOK_UNTRUSTED_WARNING,
+            hookId: "hook-expiring",
+            hookName: "ci-hook",
+            receivedAt: DateTime.formatIso(at(nowMs)),
+            headers: {},
+            payload: { round },
+            truncated: false,
+          },
+          access: "full-access",
+          requestId: `req-expiring-${round}`,
+          expiresAtMs: nowMs + 5_000,
+        });
+        yield* pass(10);
+        environments.setOfflineMode("online");
+        yield* pass(35);
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.deepStrictEqual(
+          drained.notices.map((notice) => notice.kind),
+          ["webhook_expired"],
+        );
+      }
+
+      assert.equal(environments.sent.length, 2);
+      assert.notEqual(environments.sent[0]?.requestId, environments.sent[1]?.requestId);
+    }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
   it.effect("does not double-count expired webhook notices when expiry persistence fails", () =>

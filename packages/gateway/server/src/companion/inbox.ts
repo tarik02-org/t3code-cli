@@ -143,12 +143,24 @@ const parseIsoMs = (value: string): number => {
   return Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : 0;
 };
 
-const webhookExpiredRequestId = (recipient: ThreadRef, hookId: string, count: number) => {
+// `summaryId` is fresh per summary: T3 Code may drop a send whose request id it has seen, and
+// a later summary can repeat an earlier one's hook and count.
+const webhookExpiredRequestId = (
+  recipient: ThreadRef,
+  hookId: string,
+  count: number,
+  summaryId: string,
+) => {
   const digest = createHash("sha256")
     .update(
-      ["webhook-expired", recipient.environmentId, recipient.threadId, hookId, String(count)].join(
-        "\n",
-      ),
+      [
+        "webhook-expired",
+        recipient.environmentId,
+        recipient.threadId,
+        hookId,
+        String(count),
+        summaryId,
+      ].join("\n"),
     )
     .digest("hex");
   return `t3code-gateway-companion:${digest}`;
@@ -354,11 +366,12 @@ export const make = Effect.gen(function* () {
         message: formatExpiredMessage(hookLabel, total),
       };
       const payloadJson = yield* encodePayload(summaryPayload);
+      const id = yield* nextId;
       return {
-        id: yield* nextId,
+        id,
         coalesceKey: WEBHOOK_EXPIRED_COALESCE_KEY,
         payloadJson,
-        requestId: webhookExpiredRequestId(params.recipient, params.sourceId, total),
+        requestId: webhookExpiredRequestId(params.recipient, params.sourceId, total, id),
       };
     });
 
@@ -831,7 +844,8 @@ export const make = Effect.gen(function* () {
             return null;
           }
           let deliverable = ready;
-          if (settled) {
+          // The shell may have changed while phase 2 was off the lock; a fresh one wins.
+          if (shell !== undefined ? isThreadSettled(shell) : settled) {
             const skipIds = ready
               .filter((record) => record.onSettled === "skip")
               .map((record) => record.id);
