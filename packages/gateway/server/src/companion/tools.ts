@@ -1,6 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { EnvironmentRow } from "../db/environment-store.ts";
@@ -61,13 +60,14 @@ export const companionTools: ReadonlyArray<Tool> = [
       type: "object",
       properties: { ...followerProperties, ...targetProperties, ...wakeProperty },
       required: ["followerEnvironment", "followerThreadId", "environment", "threadId"],
+      additionalProperties: false,
     },
   },
   {
     name: UNFOLLOW_TOOL,
     title: "Stop following a thread",
     description:
-      "Stop following a thread, or every thread your thread follows when `threadId` is omitted.",
+      "Stop following one thread (`environment` and `threadId`), or pass `all: true` to stop following every thread your thread follows.",
     inputSchema: {
       type: "object",
       properties: {
@@ -77,8 +77,14 @@ export const companionTools: ReadonlyArray<Tool> = [
           description: "Slug of the followed thread's environment; required with `threadId`.",
         },
         threadId: { type: "string", description: "The thread to stop following." },
+        all: {
+          type: "boolean",
+          description:
+            "Set to true to stop following every thread your thread follows. Mutually exclusive with `environment` and `threadId`.",
+        },
       },
       required: ["followerEnvironment", "followerThreadId"],
+      additionalProperties: false,
     },
   },
   {
@@ -95,6 +101,7 @@ export const companionTools: ReadonlyArray<Tool> = [
         },
       },
       required: ["followerEnvironment", "followerThreadId"],
+      additionalProperties: false,
     },
   },
   {
@@ -156,9 +163,11 @@ export const companionTools: ReadonlyArray<Tool> = [
             },
           },
           required: ["debounceSeconds"],
+          additionalProperties: false,
         },
       },
       required: ["followerEnvironment", "followerThreadId", "verify"],
+      additionalProperties: false,
     },
   },
   {
@@ -169,6 +178,7 @@ export const companionTools: ReadonlyArray<Tool> = [
       type: "object",
       properties: { ...followerProperties },
       required: ["followerEnvironment", "followerThreadId"],
+      additionalProperties: false,
     },
   },
   {
@@ -183,6 +193,7 @@ export const companionTools: ReadonlyArray<Tool> = [
         id: { type: "string", description: "The webhook id to delete." },
       },
       required: ["followerEnvironment", "followerThreadId", "id"],
+      additionalProperties: false,
     },
   },
 ];
@@ -213,6 +224,7 @@ const UnfollowArguments = Schema.Struct({
   ...Follower,
   environment: Schema.optional(Schema.String),
   threadId: Schema.optional(Schema.String),
+  all: Schema.optional(Schema.Boolean),
 });
 const YieldArguments = Schema.Struct({
   ...Follower,
@@ -242,12 +254,23 @@ const WebhookDeleteArguments = Schema.Struct({
   id: Schema.String,
 });
 
-const decodeFollowArguments = Schema.decodeUnknownOption(FollowArguments);
-const decodeUnfollowArguments = Schema.decodeUnknownOption(UnfollowArguments);
-const decodeYieldArguments = Schema.decodeUnknownOption(YieldArguments);
-const decodeWebhookCreateArguments = Schema.decodeUnknownOption(WebhookCreateArguments);
-const decodeWebhookListArguments = Schema.decodeUnknownOption(WebhookListArguments);
-const decodeWebhookDeleteArguments = Schema.decodeUnknownOption(WebhookDeleteArguments);
+const strictDecodeOptions = { onExcessProperty: "error", errors: "all" } as const;
+
+const decodeFollowArguments = Schema.decodeUnknownEffect(FollowArguments, strictDecodeOptions);
+const decodeUnfollowArguments = Schema.decodeUnknownEffect(UnfollowArguments, strictDecodeOptions);
+const decodeYieldArguments = Schema.decodeUnknownEffect(YieldArguments, strictDecodeOptions);
+const decodeWebhookCreateArguments = Schema.decodeUnknownEffect(
+  WebhookCreateArguments,
+  strictDecodeOptions,
+);
+const decodeWebhookListArguments = Schema.decodeUnknownEffect(
+  WebhookListArguments,
+  strictDecodeOptions,
+);
+const decodeWebhookDeleteArguments = Schema.decodeUnknownEffect(
+  WebhookDeleteArguments,
+  strictDecodeOptions,
+);
 
 const invalid = (message: string) => new CompanionInvalidRequestError({ message });
 
@@ -272,10 +295,10 @@ export const reachableThread = (
     : Effect.succeed({ environmentId: environment.environmentId, threadId });
 };
 
-const decoded = <A>(tool: string, value: Option.Option<A>) =>
-  Effect.fromOption(value).pipe(
-    Effect.catchTag("NoSuchElementError", () =>
-      Effect.fail(invalid(`Invalid arguments for ${tool}`)),
+const decoded = <A>(tool: string, value: Effect.Effect<A, Schema.SchemaError>) =>
+  value.pipe(
+    Effect.catchTag("SchemaError", (error) =>
+      Effect.fail(invalid(`Invalid arguments for ${tool}: ${error.message}`)),
     ),
   );
 
@@ -316,8 +339,27 @@ export const callCompanionTool = (
     }
     if (name === UNFOLLOW_TOOL) {
       const input = yield* decoded(name, decodeUnfollowArguments(args));
-      if (input.threadId !== undefined && input.environment === undefined) {
-        return yield* invalid("`environment` is required with `threadId`");
+      const hasEnvironment = input.environment !== undefined;
+      const hasThreadId = input.threadId !== undefined;
+      let target: ThreadRef | undefined;
+      if (input.all === true) {
+        if (hasEnvironment || hasThreadId) {
+          return yield* invalid("`all: true` cannot be combined with `environment` or `threadId`");
+        }
+        target = undefined;
+      } else {
+        if (hasThreadId && !hasEnvironment) {
+          return yield* invalid("`environment` is required with `threadId`");
+        }
+        if (hasEnvironment && !hasThreadId) {
+          return yield* invalid("`threadId` is required with `environment`");
+        }
+        if (input.environment === undefined || input.threadId === undefined) {
+          return yield* invalid(
+            "Specify `environment` and `threadId` to unfollow one thread, or pass `all: true` to unfollow all",
+          );
+        }
+        target = yield* reachableThread(reachable, input.environment, input.threadId);
       }
       const ended = yield* follows.unfollow({
         follower: yield* reachableThread(
@@ -325,10 +367,7 @@ export const callCompanionTool = (
           input.followerEnvironment,
           input.followerThreadId,
         ),
-        target:
-          input.threadId === undefined || input.environment === undefined
-            ? undefined
-            : yield* reachableThread(reachable, input.environment, input.threadId),
+        target,
       });
       return result({ ended });
     }
