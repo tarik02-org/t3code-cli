@@ -1078,4 +1078,177 @@ describe("CompanionInbox", () => {
       yield* Scope.close(scope, Exit.void);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
+
+  it.effect(
+    "wakes again for a new notice when the previous woken turn completed without draining yield",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, {
+            status: "completed",
+            latestRunId: RunId.make("run-324"),
+            latestRunCompletedAt: at(0),
+          }),
+        );
+
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "done",
+          payload: makePayload("FIRST", "run-1"),
+          access: "full-access",
+          requestId: "req-1",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 1);
+
+        // Recipient starts and completes its woken turn without draining gateway_yield (e.g. transient 503).
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, {
+            status: "running",
+            activityRunStatus: "running",
+            latestRunId: RunId.make("run-324"),
+            latestRunCompletedAt: at(0),
+          }),
+        );
+        yield* pass(2);
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, {
+            status: "completed",
+            activityRunStatus: null,
+            latestRunId: RunId.make("run-325"),
+            latestRunCompletedAt: at(4_000),
+          }),
+        );
+
+        // Stale woken row alone must NOT trigger an infinite re-wake loop.
+        yield* pass(6);
+        assert.equal(environments.sent.length, 1);
+
+        // A brand-new notice (e.g. a followed thread asking a question) must wake the recipient again.
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t2",
+          kind: "asks",
+          payload: { ...makePayload("QUESTION", "run-2"), kind: "asks", runId: null },
+          access: "full-access",
+          requestId: "req-2",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 2);
+        assert.notEqual(environments.sent[0]?.requestId, environments.sent[1]?.requestId);
+
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.deepStrictEqual(followMessages(drained.notices), ["FIRST", "QUESTION"]);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "wakes again when a new notice coalesces onto a stale woken row after the woken turn ended",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, {
+            status: "completed",
+            latestRunId: RunId.make("run-10"),
+            latestRunCompletedAt: at(0),
+          }),
+        );
+
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "done",
+          coalesceKey: "follow",
+          payload: makePayload("RUN_1", "run-1"),
+          access: "full-access",
+          requestId: "req-1",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 1);
+
+        // Woken turn finishes without draining yield.
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, {
+            status: "completed",
+            activityRunStatus: null,
+            latestRunId: RunId.make("run-11"),
+            latestRunCompletedAt: at(3_000),
+          }),
+        );
+
+        // Same target thread now asks a question, coalescing onto the existing undelivered row.
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "asks",
+          coalesceKey: "follow",
+          payload: { ...makePayload("NEED_ANSWER", "run-2"), kind: "asks", runId: null },
+          access: "full-access",
+          requestId: "req-2",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 2);
+        assert.notEqual(environments.sent[0]?.requestId, environments.sent[1]?.requestId);
+
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.deepStrictEqual(followMessages(drained.notices), ["NEED_ANSWER"]);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "wakes again for a new notice after the in-flight wake grace window expires without shell updates",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+        yield* inbox.ingest(recipient.environmentId, makeShell(recipient.threadId));
+
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "done",
+          payload: makePayload("FIRST", "run-1"),
+          access: "full-access",
+          requestId: "req-1",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 1);
+
+        // Advance past the 2-minute in-flight wake grace window with no shell update and no new notice.
+        yield* TestClock.adjust(Duration.minutes(3));
+        yield* pass(2);
+        assert.equal(environments.sent.length, 1);
+
+        // A new notice after the grace window wakes the thread instead of staying wedged forever.
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t2",
+          kind: "asks",
+          payload: { ...makePayload("LATER_ASK", "run-2"), kind: "asks", runId: null },
+          access: "full-access",
+          requestId: "req-2",
+        });
+        yield* pass(2);
+        assert.equal(environments.sent.length, 2);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
 });
