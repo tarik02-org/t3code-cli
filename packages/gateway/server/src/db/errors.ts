@@ -32,7 +32,6 @@ const DatabaseFailureReason = Schema.Literals([
   "connection",
   "constraint",
   "invalidData",
-  "legacyMigrationRequired",
   "migrationInit",
   "notFound",
   "permissionDenied",

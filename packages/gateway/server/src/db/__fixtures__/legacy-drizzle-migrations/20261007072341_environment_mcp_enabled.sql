@@ -1,1 +1,0 @@
-ALTER TABLE `environments` ADD `mcp_enabled` integer DEFAULT true NOT NULL;

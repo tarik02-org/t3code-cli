@@ -1,9 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-// Column ordering on `environments` and `companion_follows` matches the cumulative
-// `ALTER TABLE ... ADD` sequence from the legacy migrations so fresh and upgraded
-// databases have identical table layouts.
 export const migration0001Initial = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
