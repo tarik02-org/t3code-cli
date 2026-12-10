@@ -28,6 +28,7 @@ import { AdminTokenRotation } from "../environments/admin-token-rotation.ts";
 import { McpUpstreamClients } from "../mcp/upstream-clients.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import {
+  type CompanionEnvironmentCause,
   CompanionEnvironmentError,
   CompanionSendError,
   CompanionUnknownEnvironmentError,
@@ -58,12 +59,9 @@ interface Connection {
   readonly connected: Effect.Effect<Connected, CompanionEnvironmentError>;
 }
 
-const errorMessage = (error: unknown) =>
-  Predicate.hasProperty(error, "message") &&
-  Predicate.isString(error.message) &&
-  error.message.length > 0
-    ? error.message
-    : String(error);
+// Some of the client runtime's errors carry their reason in fields, not in `message`.
+const describe = (error: CompanionEnvironmentCause) =>
+  error.message.length > 0 ? error.message : error._tag;
 
 const unreachable = (state: SupervisorConnectionState) =>
   state.phase === "blocked" || (state.phase === "backoff" && state.attempt >= MAX_CONNECT_ATTEMPTS);
@@ -76,7 +74,11 @@ interface Failure {
 
 const lost = (error: CompanionEnvironmentError): Failure => ({ lost: true, error });
 
-const environmentError = (environmentId: string, message: string, cause?: unknown) =>
+const environmentError = (
+  environmentId: string,
+  message: string,
+  cause?: CompanionEnvironmentCause,
+) =>
   new CompanionEnvironmentError({
     message,
     environmentId,
@@ -141,14 +143,14 @@ export const make = Effect.gen(function* () {
       }
       // The client runtime's errors are its own; they all mean the environment is out of reach.
       const context = yield* Layer.buildWithScope(makeHostLayer(), scope).pipe(
-        Effect.mapError((error) => environmentError(row.environmentId, errorMessage(error), error)),
+        Effect.mapError((error) => environmentError(row.environmentId, describe(error), error)),
       );
       const environmentId = yield* NodeHost.registerBearerEnvironment({
         httpBaseUrl: row.endpoint,
         token,
       }).pipe(
         Effect.provideContext(context),
-        Effect.mapError((error) => environmentError(row.environmentId, errorMessage(error), error)),
+        Effect.mapError((error) => environmentError(row.environmentId, describe(error), error)),
       );
       if (environmentId !== row.environmentId) {
         return yield* environmentError(
@@ -195,7 +197,7 @@ export const make = Effect.gen(function* () {
       Effect.andThen(Effect.fail(failure.error)),
     );
 
-  const run = <A, E>(row: EnvironmentRow, effect: Effect.Effect<A, E, InEnvironment>) =>
+  const run = <A, E extends CompanionEnvironmentCause>(row: EnvironmentRow, effect: Effect.Effect<A, E, InEnvironment>) =>
     Effect.gen(function* () {
       const current = yield* connection(row);
       return yield* Effect.gen(function* () {
@@ -205,7 +207,7 @@ export const make = Effect.gen(function* () {
           Effect.provideContext(connected.context),
           Effect.mapError((error): Failure => ({
             lost: false,
-            error: environmentError(row.environmentId, errorMessage(error), error),
+            error: environmentError(row.environmentId, describe(error), error),
           })),
         );
         return yield* Effect.raceFirst(
@@ -215,7 +217,7 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.catch(settleFailure(row, current)));
     });
 
-  const runStream = <A, E>(row: EnvironmentRow, stream: Stream.Stream<A, E, InEnvironment>) =>
+  const runStream = <A, E extends CompanionEnvironmentCause>(row: EnvironmentRow, stream: Stream.Stream<A, E, InEnvironment>) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const current = yield* connection(row);
@@ -230,7 +232,7 @@ export const make = Effect.gen(function* () {
         const inEnvironment = connected.registry.runStream(connected.environmentId, stream).pipe(
           Stream.provideContext(connected.context),
           Stream.mapError((error) =>
-            environmentError(row.environmentId, errorMessage(error), error),
+            environmentError(row.environmentId, describe(error), error),
           ),
         );
         return Stream.merge(
@@ -295,6 +297,7 @@ export const make = Effect.gen(function* () {
               message: `t3_thread_send failed: ${error.message}`,
               // A JSON-RPC error is the environment's answer; anything else may not have arrived.
               refused: !Predicate.isTagged(error, "McpRelayError"),
+              cause: error,
             }),
         ),
         Effect.flatMap((result) => {
@@ -321,6 +324,7 @@ export const make = Effect.gen(function* () {
               message: error.message,
               environmentId,
               removed: false,
+              cause: error,
             }),
           ),
         ),

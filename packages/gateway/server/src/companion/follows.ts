@@ -516,6 +516,7 @@ export const make = Effect.gen(function* () {
           Effect.fail(
             new CompanionInvalidRequestError({
               message: `The ${role} thread ${ref.threadId} was not found in environment ${environment.slug}: ${error.message}`,
+              cause: error,
             }),
           ),
         ),
