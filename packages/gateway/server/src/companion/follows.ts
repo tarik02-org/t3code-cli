@@ -305,24 +305,36 @@ export const make = Effect.gen(function* () {
           targetRetryAt.delete(key);
           return;
         }
-        // Re-read current follow access and wakeMode in case the caller re-followed with updated settings.
-        const currentFollow = follows.get(key) ?? item.follow;
         const dedupeKey = followNoticeDedupeKey(item.follow.target, item.notice);
-        yield* inbox.enqueue({
-          recipient: item.follow.follower,
-          source: "follow",
-          sourceId: threadRefKey(item.follow.target),
-          kind: payload.kind,
-          dedupeKey,
-          coalesceKey: followCoalesceKey(item.follow.target),
-          payload,
-          access: currentFollow.access,
-          wakeMode: currentFollow.wakeMode,
-          onSettled: "deliver",
-          requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
-          availableAtMs: nowMs + batchWindowMs,
-          expiresAtMs: null,
-        });
+        // Under the lock, so an unfollow that ran while rendering can't be undone by this enqueue;
+        // the follow's current access and wake mode also cover a re-follow with other settings.
+        const enqueued = yield* locked(
+          Effect.gen(function* () {
+            const currentFollow = follows.get(key);
+            if (currentFollow === undefined) {
+              return false;
+            }
+            yield* inbox.enqueue({
+              recipient: item.follow.follower,
+              source: "follow",
+              sourceId: threadRefKey(item.follow.target),
+              kind: payload.kind,
+              dedupeKey,
+              coalesceKey: followCoalesceKey(item.follow.target),
+              payload,
+              access: currentFollow.access,
+              wakeMode: currentFollow.wakeMode,
+              onSettled: "deliver",
+              requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
+              availableAtMs: nowMs + batchWindowMs,
+              expiresAtMs: null,
+            });
+            return true;
+          }),
+        );
+        if (!enqueued) {
+          return;
+        }
         if (payload.kind === "asks") {
           queuedAskKey.set(key, dedupeKey);
         } else {

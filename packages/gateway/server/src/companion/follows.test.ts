@@ -10,6 +10,7 @@ import type {
 } from "@tarik02/t3code-client/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -60,6 +61,8 @@ const makeEnvironments = () => {
     [target.threadId, []],
   ]);
   const sent: Array<Sent> = [];
+  // While set, reads of the followed thread wait for it.
+  const gate: { current: Deferred.Deferred<void> | null } = { current: null };
   const projection = (threadId: string) =>
     fromPartial<OrchestrationV2ThreadProjection>({
       thread: fromPartial({ id: threadId, title: "Target", archivedAt: null, deletedAt: null }),
@@ -79,7 +82,10 @@ const makeEnvironments = () => {
   const environment = (environmentId: string): CompanionEnvironment => ({
     environmentId,
     slug: environmentId === follower.environmentId ? "laptop" : "build-server",
-    readThread: (threadId) => Effect.succeed(projection(threadId)),
+    readThread: (threadId) =>
+      gate.current !== null && threadId === target.threadId
+        ? Deferred.await(gate.current).pipe(Effect.as(projection(threadId)))
+        : Effect.succeed(projection(threadId)),
     watchShell: Stream.empty,
     sendAgentMessage: (input) =>
       Effect.sync(() => {
@@ -97,7 +103,7 @@ const makeEnvironments = () => {
       resolve: (environmentId) => Effect.succeed(environment(environmentId)),
     }),
   );
-  return { messages, sent, layer };
+  return { messages, sent, gate, layer };
 };
 
 const shell = (id: string, overrides: Partial<OrchestrationV2ThreadShell>) =>
@@ -428,6 +434,26 @@ describe("follows", () => {
       yield* restarted.ingest(target.environmentId, targetEnds);
       yield* pass(10);
       assert.equal(environments.sent.length, 0);
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect("tell nothing of a follow ended while its notice was being read", () =>
+    Effect.gen(function* () {
+      const { follows, environments } = yield* setup;
+      yield* follows.ingest(
+        follower.environmentId,
+        shell(follower.threadId, { status: "completed", latestRunCompletedAt: at(0) }),
+      );
+      const gate = yield* Deferred.make<void>();
+      environments.gate.current = gate;
+      targetAnswers(environments, "ALPHA");
+      yield* follows.ingest(target.environmentId, targetEnds);
+      // The notice is due and its read waits on the gate.
+      yield* pass(10);
+      yield* follows.unfollow({ follower, target });
+      yield* Deferred.succeed(gate, undefined);
+      yield* pass(30);
+      assert.deepStrictEqual(environments.sent, []);
     }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
