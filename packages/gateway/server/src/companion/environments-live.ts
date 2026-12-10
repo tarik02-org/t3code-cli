@@ -61,7 +61,7 @@ interface Connection {
 
 // Some of the client runtime's errors carry their reason in fields, not in `message`.
 const describe = (error: CompanionEnvironmentCause) =>
-  error.message.length > 0 ? error.message : error._tag;
+  error.message.length > 0 ? error.message : String(error);
 
 const unreachable = (state: SupervisorConnectionState) =>
   state.phase === "blocked" || (state.phase === "backoff" && state.attempt >= MAX_CONNECT_ATTEMPTS);
