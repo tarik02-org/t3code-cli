@@ -55,6 +55,9 @@ jobs:
       - run: pnpm lint
         working-directory: packages/gateway
 
+      - run: pnpm test
+        working-directory: packages/gateway
+
       - run: pnpm build
         working-directory: packages/gateway
 

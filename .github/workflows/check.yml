@@ -75,6 +75,8 @@ jobs:
             command: pnpm format:check
           - name: typecheck
             command: pnpm typecheck
+          - name: test
+            command: pnpm test
     steps:
       - uses: actions/checkout@v6.0.3
         with:
