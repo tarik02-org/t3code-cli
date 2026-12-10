@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -9,9 +10,12 @@ import { CompanionWebhooks, WEBHOOK_MAX_BODY_BYTES } from "../companion/webhooks
 
 export const WEBHOOK_INGEST_ROUTE = "/hooks/:id/:token";
 
-class BodyTooLargeError {
-  readonly _tag = "BodyTooLargeError";
-}
+export class BodyTooLargeError extends Schema.TaggedError<BodyTooLargeError>()(
+  "BodyTooLargeError",
+  {
+    limitBytes: Schema.Finite,
+  },
+) {}
 
 const readCappedBody = (request: HttpServerRequest.HttpServerRequest, limitBytes: number) =>
   Effect.gen(function* () {
@@ -19,7 +23,7 @@ const readCappedBody = (request: HttpServerRequest.HttpServerRequest, limitBytes
     if (contentLengthHeader !== undefined) {
       const declared = Number(contentLengthHeader);
       if (Number.isFinite(declared) && declared > limitBytes) {
-        return yield* Effect.fail(new BodyTooLargeError());
+        return yield* Effect.fail(new BodyTooLargeError({ limitBytes }));
       }
     }
     const chunks: Array<Uint8Array> = [];
@@ -27,7 +31,7 @@ const readCappedBody = (request: HttpServerRequest.HttpServerRequest, limitBytes
     yield* Stream.runForEach(request.stream, (chunk) => {
       total += chunk.byteLength;
       if (total > limitBytes) {
-        return Effect.fail(new BodyTooLargeError());
+        return Effect.fail(new BodyTooLargeError({ limitBytes }));
       }
       chunks.push(chunk);
       return Effect.void;

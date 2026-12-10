@@ -173,7 +173,8 @@ export const companionTools: ReadonlyArray<Tool> = [
   {
     name: WEBHOOK_DELETE_TOOL,
     title: "Delete a webhook",
-    description: "Delete a webhook registered for your thread by its `id`.",
+    description:
+      "Delete a webhook registered for your thread by its `id`. Stops future deliveries while keeping events already accepted into the inbox.",
     inputSchema: {
       type: "object",
       properties: {

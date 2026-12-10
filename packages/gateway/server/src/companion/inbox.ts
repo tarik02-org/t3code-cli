@@ -52,6 +52,9 @@ const deliveryTimeout = Duration.seconds(30);
 /** How long delivered/expired rows stay in SQLite for crash-window dedupe before pruning. */
 export const terminalNoticeRetentionMs = 60 * 60 * 1_000;
 const pruneIntervalMs = 10 * 60 * 1_000;
+/** Default cap on undelivered webhook events retained per hook before oldest overflow into expiry summary. */
+export const MAX_UNDELIVERED_EVENTS_PER_HOOK = 1_000;
+export const WEBHOOK_EXPIRED_COALESCE_KEY = "summary:expired";
 
 export { FollowNoticePayloadSchema } from "./turn.ts";
 
@@ -123,6 +126,8 @@ export interface EnqueueNoticeInput {
   readonly batch?: WebhookBatchConfig | null;
   /** When set, deletes this one-shot webhook in the same database transaction as enqueueing. */
   readonly consumeWebhookId?: string;
+  /** Optional cap on undelivered events for this source; oldest excess rows drop into the expiry summary. */
+  readonly maxUndeliveredForSource?: number;
 }
 
 interface Waiter {
@@ -314,6 +319,49 @@ export const make = Effect.gen(function* () {
     return valid;
   });
 
+  const buildExpiredSummarySpec = (params: {
+    readonly recipient: ThreadRef;
+    readonly sourceId: string;
+    readonly sourceLabel: string | null;
+    readonly existingPayloadJson: string | null;
+    readonly addedCount: number;
+  }) =>
+    Effect.gen(function* () {
+      let previousCount = 0;
+      if (params.existingPayloadJson !== null) {
+        const decoded = yield* decodePayload(
+          `summary:${params.sourceId}`,
+          params.existingPayloadJson,
+        ).pipe(
+          Effect.catchTag("InboxPayloadCodecError", (error) =>
+            Effect.logWarning("Ignoring undecodable existing webhook expiry summary").pipe(
+              Effect.annotateLogs({ sourceId: params.sourceId, reason: error.message }),
+              Effect.as(null),
+            ),
+          ),
+        );
+        if (decoded !== null && decoded.kind === "webhook_expired") {
+          previousCount = decoded.expiredCount;
+        }
+      }
+      const total = previousCount + params.addedCount;
+      const hookLabel = params.sourceLabel ?? params.sourceId;
+      const summaryPayload: WebhookExpiredNoticePayload = {
+        kind: "webhook_expired",
+        hookId: params.sourceId,
+        hookName: params.sourceLabel,
+        expiredCount: total,
+        message: formatExpiredMessage(hookLabel, total),
+      };
+      const payloadJson = yield* encodePayload(summaryPayload);
+      return {
+        id: yield* nextId,
+        coalesceKey: WEBHOOK_EXPIRED_COALESCE_KEY,
+        payloadJson,
+        requestId: webhookExpiredRequestId(params.recipient, params.sourceId, total),
+      };
+    });
+
   const enqueue = Effect.fn("CompanionInbox.enqueue")(function* (input: EnqueueNoticeInput) {
     const nowMs = yield* Clock.currentTimeMillis;
     const id = yield* nextId;
@@ -325,6 +373,30 @@ export const make = Effect.gen(function* () {
     const expiresAt =
       input.expiresAtMs === undefined || input.expiresAtMs === null ? null : iso(input.expiresAtMs);
     const payloadJson = yield* encodePayload(input.payload);
+    const overflow =
+      input.maxUndeliveredForSource === undefined
+        ? undefined
+        : {
+            maxUndelivered: input.maxUndeliveredForSource,
+            nowIso: createdAt,
+            buildSummary: (existingPayloadJson: string | null, addedCount: number) =>
+              buildExpiredSummarySpec({
+                recipient: input.recipient,
+                sourceId: input.sourceId,
+                sourceLabel: input.sourceLabel ?? null,
+                existingPayloadJson,
+                addedCount,
+              }),
+          };
+    const options =
+      input.consumeWebhookId === undefined && overflow === undefined
+        ? undefined
+        : {
+            ...(input.consumeWebhookId === undefined
+              ? {}
+              : { consumeWebhookId: input.consumeWebhookId }),
+            ...(overflow === undefined ? {} : { overflow }),
+          };
     return yield* locked(
       Effect.gen(function* () {
         const result = yield* repository.enqueue(
@@ -346,9 +418,7 @@ export const make = Effect.gen(function* () {
             createdAt,
             expiresAt,
           },
-          input.consumeWebhookId === undefined
-            ? undefined
-            : { consumeWebhookId: input.consumeWebhookId },
+          options,
         );
         if (batch !== null && result.enqueued) {
           const pendingForSource = (yield* repository.listUndeliveredHeadersForSource(
@@ -567,109 +637,55 @@ export const make = Effect.gen(function* () {
     undelivered: ReadonlyArray<InboxNoticeHeader>,
     nowMs: number,
   ) {
-    const expired: Array<InboxNoticeHeader> = [];
+    const expiredIds: Array<string> = [];
     const remaining: Array<InboxNoticeHeader> = [];
     for (const record of undelivered) {
       if (record.expiresAt !== null && parseIsoMs(record.expiresAt) <= nowMs) {
-        expired.push(record);
+        expiredIds.push(record.id);
       } else {
         remaining.push(record);
       }
     }
-    if (expired.length === 0) {
+    if (expiredIds.length === 0) {
       return remaining;
     }
 
-    yield* locked(
-      repository
-        .markExpired(expired.map((record) => record.id))
-        .pipe(logDatabaseError("expire notices in")),
+    const result = yield* locked(
+      repository.expireNoticesWithSummaries(expiredIds, iso(nowMs), (group) =>
+        buildExpiredSummarySpec({
+          recipient: group.recipient,
+          sourceId: group.sourceId,
+          sourceLabel: group.sourceLabel,
+          existingPayloadJson: group.existingPayloadJson,
+          addedCount: group.addedCount,
+        }),
+      ),
+    ).pipe(
+      Effect.catchTags({
+        DatabaseError: (error) =>
+          Effect.logWarning("Could not expire notices in companion inbox").pipe(
+            Effect.annotateLogs({ reason: error.message }),
+            Effect.as(null),
+          ),
+        InboxPayloadCodecError: (error) =>
+          Effect.logWarning("Could not encode webhook expiry summary notice").pipe(
+            Effect.annotateLogs({ reason: error.message }),
+            Effect.as(null),
+          ),
+      }),
     );
 
-    // Group expired webhook event notices per (recipient, hookId) into one durable summary notice.
-    const expiredByHook = new Map<
-      string,
-      { readonly sample: InboxNoticeHeader; readonly count: number }
-    >();
-    for (const record of expired) {
-      if (record.source !== "webhook" || record.kind !== "webhook") {
-        continue;
-      }
-      const groupKey = `${threadRefKey(record.recipient)}|${record.sourceId}`;
-      const existing = expiredByHook.get(groupKey);
-      expiredByHook.set(groupKey, {
-        sample: existing?.sample ?? record,
-        count: (existing?.count ?? 0) + 1,
-      });
+    if (result === null) {
+      // Transaction rolled back: nothing expired and no summaries were written.
+      return undelivered;
     }
 
-    for (const { sample, count } of expiredByHook.values()) {
-      const existingSummary = remaining.find(
-        (record) =>
-          threadRefKey(record.recipient) === threadRefKey(sample.recipient) &&
-          record.source === "webhook" &&
-          record.sourceId === sample.sourceId &&
-          record.kind === "webhook_expired",
-      );
-      const existingPayloads =
-        existingSummary === undefined
-          ? []
-          : yield* loadValidPayloads([existingSummary]).pipe(
-              Effect.catchTag("DatabaseError", () =>
-                Effect.succeed<
-                  ReadonlyArray<{ readonly id: string; readonly payload: InboxNoticePayload }>
-                >([]),
-              ),
-            );
-      const decodedSummary = existingPayloads[0]?.payload;
-      const previousCount =
-        decodedSummary !== undefined && decodedSummary.kind === "webhook_expired"
-          ? decodedSummary.expiredCount
-          : 0;
-      const total = previousCount + count;
-      const hookLabel = sample.sourceLabel ?? sample.sourceId;
-      const summaryPayload: WebhookExpiredNoticePayload = {
-        kind: "webhook_expired",
-        hookId: sample.sourceId,
-        hookName: sample.sourceLabel,
-        expiredCount: total,
-        message: formatExpiredMessage(hookLabel, total),
-      };
-      const enqueued = yield* enqueue({
-        recipient: sample.recipient,
-        source: "webhook",
-        sourceId: sample.sourceId,
-        sourceLabel: sample.sourceLabel,
-        kind: "webhook_expired",
-        coalesceKey: "summary:expired",
-        payload: summaryPayload,
-        access: sample.access,
-        wakeMode: "queue",
-        onSettled: sample.onSettled,
-        requestId: webhookExpiredRequestId(sample.recipient, sample.sourceId, total),
-        availableAtMs: nowMs,
-        expiresAtMs: null,
-      }).pipe(
-        Effect.catchTags({
-          DatabaseError: (error) =>
-            Effect.logWarning("Could not enqueue webhook expiry summary notice").pipe(
-              Effect.annotateLogs({ reason: error.message }),
-              Effect.as(null),
-            ),
-          InboxPayloadCodecError: (error) =>
-            Effect.logWarning("Could not encode webhook expiry summary notice").pipe(
-              Effect.annotateLogs({ reason: error.message }),
-              Effect.as(null),
-            ),
-        }),
-      );
-      if (enqueued !== null) {
-        const index = remaining.findIndex((record) => record.id === enqueued.notice.id);
-        if (index >= 0) {
-          remaining[index] = enqueued.notice;
-        } else {
-          remaining.push(enqueued.notice);
-        }
+    for (const summary of result.summaries) {
+      const index = remaining.findIndex((record) => record.id === summary.id);
+      if (index >= 0) {
+        remaining[index] = summary;
+      } else {
+        remaining.push(summary);
       }
     }
 
@@ -749,7 +765,8 @@ export const make = Effect.gen(function* () {
           const needsSettledCheck = ready.some((record) => record.onSettled !== "deliver");
           const hasOutstandingWake = records.some((record) => record.deliveryState === "woken");
           const recipientInTurn = shell !== undefined && inTurn(shell, currentNowMs);
-          const wantsSteer = ready.some((record) => record.wakeMode === "steer");
+          const wantsSteer =
+            ready.length > 0 && ready.every((record) => record.wakeMode === "steer");
           if (!needsSettledCheck) {
             const route = deliveryRoute({
               yielding: false,
@@ -830,7 +847,8 @@ export const make = Effect.gen(function* () {
           }
           const hasOutstandingWake = records.some((record) => record.deliveryState === "woken");
           const recipientInTurn = shell !== undefined && inTurn(shell, currentNowMs);
-          const wantsSteer = deliverable.some((record) => record.wakeMode === "steer");
+          const wantsSteer =
+            deliverable.length > 0 && deliverable.every((record) => record.wakeMode === "steer");
           const route = deliveryRoute({
             yielding: false,
             inTurn: recipientInTurn,

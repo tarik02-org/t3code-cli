@@ -6,7 +6,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type { ThreadRef } from "../companion/follow.ts";
+import type { InboxPayloadCodecError } from "../companion/error.ts";
+import { type ThreadRef, threadRefKey } from "../companion/follow.ts";
 import { GatewayDatabase } from "./database.ts";
 import { DatabaseError, queryError } from "./errors.ts";
 import {
@@ -54,7 +55,44 @@ export interface EnqueueNoticeResult {
   readonly enqueued: boolean;
   readonly replaced: boolean;
   readonly consumed?: boolean;
+  readonly overflowDropped?: number;
   readonly notice: InboxNoticeRecord;
+}
+
+export interface WebhookExpiredSummarySpec {
+  readonly id: string;
+  readonly coalesceKey: string;
+  readonly payloadJson: string;
+  readonly requestId: string;
+}
+
+export interface EnqueueOverflowOptions {
+  readonly maxUndelivered: number;
+  readonly nowIso: string;
+  readonly buildSummary: (
+    existingPayloadJson: string | null,
+    addedCount: number,
+  ) => Effect.Effect<WebhookExpiredSummarySpec, InboxPayloadCodecError>;
+}
+
+export interface ExpireSummaryGroup {
+  readonly recipient: ThreadRef;
+  readonly sourceId: string;
+  readonly sourceLabel: string | null;
+  readonly access: McpAccess;
+  readonly onSettled: InboxOnSettled;
+  readonly existingPayloadJson: string | null;
+  readonly addedCount: number;
+}
+
+export interface ExpireWithSummariesResult {
+  readonly expiredIds: ReadonlyArray<string>;
+  readonly summaries: ReadonlyArray<InboxNoticeHeader>;
+}
+
+export interface EnqueueNoticeOptions {
+  readonly consumeWebhookId?: string;
+  readonly overflow?: EnqueueOverflowOptions;
 }
 
 export interface UndeliveredSourceEntry {
@@ -122,13 +160,33 @@ const catchQuery = <A>(effect: Effect.Effect<A, EffectDrizzleQueryError | SqlErr
     }),
   );
 
+const catchQueryWithCodec = <A>(
+  effect: Effect.Effect<A, EffectDrizzleQueryError | SqlError.SqlError | InboxPayloadCodecError>,
+) =>
+  effect.pipe(
+    Effect.catchTags({
+      EffectDrizzleQueryError: (error) => queryError("companionInbox", error),
+      SqlError: (error) =>
+        Effect.fail(
+          new DatabaseError({ operation: "companionInbox", reason: "query", cause: error }),
+        ),
+    }),
+  );
+
 export class CompanionInboxRepository extends Context.Service<
   CompanionInboxRepository,
   {
     readonly enqueue: (
       notice: NewInboxNoticeRecord,
-      options?: { readonly consumeWebhookId?: string },
-    ) => Effect.Effect<EnqueueNoticeResult, DatabaseError>;
+      options?: EnqueueNoticeOptions,
+    ) => Effect.Effect<EnqueueNoticeResult, DatabaseError | InboxPayloadCodecError>;
+    readonly expireNoticesWithSummaries: (
+      ids: ReadonlyArray<string>,
+      nowIso: string,
+      buildSummary: (
+        group: ExpireSummaryGroup,
+      ) => Effect.Effect<WebhookExpiredSummarySpec, InboxPayloadCodecError>,
+    ) => Effect.Effect<ExpireWithSummariesResult, DatabaseError | InboxPayloadCodecError>;
     readonly listUndeliveredHeaders: Effect.Effect<ReadonlyArray<InboxNoticeHeader>, DatabaseError>;
     readonly listUndeliveredHeadersForRecipient: (
       recipient: ThreadRef,
@@ -186,9 +244,121 @@ export class CompanionInboxRepository extends Context.Service<
 export const make = Effect.gen(function* () {
   const { db } = yield* GatewayDatabase;
 
+  const upsertExpiredSummary = <
+    T extends Pick<typeof db, "select" | "insert" | "update" | "delete">,
+  >(
+    executor: T,
+    params: {
+      readonly recipient: ThreadRef;
+      readonly sourceId: string;
+      readonly sourceLabel: string | null;
+      readonly access: McpAccess;
+      readonly onSettled: InboxOnSettled;
+      readonly nowIso: string;
+      readonly addedCount: number;
+      readonly buildSummary: (
+        existingPayloadJson: string | null,
+        addedCount: number,
+      ) => Effect.Effect<WebhookExpiredSummarySpec, InboxPayloadCodecError>;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const existingRows = yield* executor
+        .select()
+        .from(companionInboxNotices)
+        .where(
+          and(
+            eq(companionInboxNotices.recipientEnvironmentId, params.recipient.environmentId),
+            eq(companionInboxNotices.recipientThreadId, params.recipient.threadId),
+            eq(companionInboxNotices.source, "webhook"),
+            eq(companionInboxNotices.sourceId, params.sourceId),
+            eq(companionInboxNotices.kind, "webhook_expired"),
+            inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+          ),
+        )
+        .limit(1)
+        .all();
+      const existing = existingRows[0];
+      const spec = yield* params.buildSummary(existing?.payloadJson ?? null, params.addedCount);
+      if (existing !== undefined) {
+        yield* executor
+          .update(companionInboxNotices)
+          .set({
+            sourceLabel: params.sourceLabel,
+            coalesceKey: spec.coalesceKey,
+            payloadJson: spec.payloadJson,
+            access: params.access,
+            wakeMode: "queue",
+            onSettled: params.onSettled,
+            requestId: spec.requestId,
+            availableAt: params.nowIso,
+            createdAt: params.nowIso,
+            expiresAt: null,
+          })
+          .where(eq(companionInboxNotices.id, existing.id))
+          .run();
+        return {
+          ...toHeader(existing),
+          sourceLabel: params.sourceLabel,
+          coalesceKey: spec.coalesceKey,
+          access: params.access,
+          wakeMode: "queue",
+          onSettled: params.onSettled,
+          requestId: spec.requestId,
+          availableAt: params.nowIso,
+          createdAt: params.nowIso,
+          expiresAt: null,
+        } satisfies InboxNoticeHeader;
+      }
+      const inserted: InboxNoticeHeader = {
+        id: spec.id,
+        recipient: params.recipient,
+        source: "webhook",
+        sourceId: params.sourceId,
+        sourceLabel: params.sourceLabel,
+        kind: "webhook_expired",
+        dedupeKey: null,
+        coalesceKey: spec.coalesceKey,
+        access: params.access,
+        wakeMode: "queue",
+        onSettled: params.onSettled,
+        deliveryState: "pending",
+        requestId: spec.requestId,
+        availableAt: params.nowIso,
+        createdAt: params.nowIso,
+        expiresAt: null,
+        deliveredAt: null,
+      };
+      yield* executor
+        .insert(companionInboxNotices)
+        .values({
+          id: inserted.id,
+          recipientEnvironmentId: inserted.recipient.environmentId,
+          recipientThreadId: inserted.recipient.threadId,
+          source: inserted.source,
+          sourceId: inserted.sourceId,
+          sourceLabel: inserted.sourceLabel,
+          kind: inserted.kind,
+          dedupeKey: inserted.dedupeKey,
+          coalesceKey: inserted.coalesceKey,
+          payloadJson: spec.payloadJson,
+          access: inserted.access,
+          wakeMode: inserted.wakeMode,
+          onSettled: inserted.onSettled,
+          deliveryState: inserted.deliveryState,
+          requestId: inserted.requestId,
+          availableAt: inserted.availableAt,
+          createdAt: inserted.createdAt,
+          expiresAt: inserted.expiresAt,
+          deliveredAt: inserted.deliveredAt,
+        })
+        .run();
+      return inserted;
+    });
+
   const enqueue = Effect.fn("CompanionInboxRepository.enqueue")(function* (
     notice: NewInboxNoticeRecord,
-    options?: { readonly consumeWebhookId?: string },
+    options?: EnqueueNoticeOptions,
   ) {
     const runEnqueue = <T extends Pick<typeof db, "select" | "insert" | "update" | "delete">>(
       executor: T,
@@ -234,6 +404,8 @@ export const make = Effect.gen(function* () {
           }
         }
 
+        let replaced = false;
+        let saved: InboxNoticeRecord | null = null;
         if (notice.coalesceKey !== null) {
           const coalescedRows = yield* executor
             .select()
@@ -273,62 +445,204 @@ export const make = Effect.gen(function* () {
               })
               .where(eq(companionInboxNotices.id, existing.id))
               .run();
-            return {
-              enqueued: true,
-              replaced: true,
-              ...(options?.consumeWebhookId === undefined ? {} : { consumed: true }),
-              notice: {
-                ...notice,
-                id: existing.id,
-                availableAt,
-                deliveryState: existing.deliveryState,
-                deliveredAt: existing.deliveredAt,
-              },
-            } satisfies EnqueueNoticeResult;
+            replaced = true;
+            saved = {
+              ...notice,
+              id: existing.id,
+              availableAt,
+              deliveryState: existing.deliveryState,
+              deliveredAt: existing.deliveredAt,
+            };
           }
         }
 
-        const inserted: InboxNoticeRecord = {
-          ...notice,
-          deliveryState: "pending",
-          deliveredAt: null,
-        };
-        yield* executor
-          .insert(companionInboxNotices)
-          .values({
-            id: inserted.id,
-            recipientEnvironmentId: inserted.recipient.environmentId,
-            recipientThreadId: inserted.recipient.threadId,
-            source: inserted.source,
-            sourceId: inserted.sourceId,
-            sourceLabel: inserted.sourceLabel,
-            kind: inserted.kind,
-            dedupeKey: inserted.dedupeKey,
-            coalesceKey: inserted.coalesceKey,
-            payloadJson: inserted.payloadJson,
-            access: inserted.access,
-            wakeMode: inserted.wakeMode,
-            onSettled: inserted.onSettled,
-            deliveryState: inserted.deliveryState,
-            requestId: inserted.requestId,
-            availableAt: inserted.availableAt,
-            createdAt: inserted.createdAt,
-            expiresAt: inserted.expiresAt,
-            deliveredAt: inserted.deliveredAt,
-          })
-          .run();
+        if (saved === null) {
+          const inserted: InboxNoticeRecord = {
+            ...notice,
+            deliveryState: "pending",
+            deliveredAt: null,
+          };
+          yield* executor
+            .insert(companionInboxNotices)
+            .values({
+              id: inserted.id,
+              recipientEnvironmentId: inserted.recipient.environmentId,
+              recipientThreadId: inserted.recipient.threadId,
+              source: inserted.source,
+              sourceId: inserted.sourceId,
+              sourceLabel: inserted.sourceLabel,
+              kind: inserted.kind,
+              dedupeKey: inserted.dedupeKey,
+              coalesceKey: inserted.coalesceKey,
+              payloadJson: inserted.payloadJson,
+              access: inserted.access,
+              wakeMode: inserted.wakeMode,
+              onSettled: inserted.onSettled,
+              deliveryState: inserted.deliveryState,
+              requestId: inserted.requestId,
+              availableAt: inserted.availableAt,
+              createdAt: inserted.createdAt,
+              expiresAt: inserted.expiresAt,
+              deliveredAt: inserted.deliveredAt,
+            })
+            .run();
+          saved = inserted;
+        }
+
+        let overflowDropped = 0;
+        if (
+          options?.overflow !== undefined &&
+          notice.source === "webhook" &&
+          notice.kind === "webhook"
+        ) {
+          const undelivered = yield* executor
+            .select({ id: companionInboxNotices.id })
+            .from(companionInboxNotices)
+            .where(
+              and(
+                eq(companionInboxNotices.recipientEnvironmentId, notice.recipient.environmentId),
+                eq(companionInboxNotices.recipientThreadId, notice.recipient.threadId),
+                eq(companionInboxNotices.source, "webhook"),
+                eq(companionInboxNotices.sourceId, notice.sourceId),
+                eq(companionInboxNotices.kind, "webhook"),
+                inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+              ),
+            )
+            .orderBy(asc(companionInboxNotices.createdAt), asc(sql`rowid`))
+            .all();
+          const excess = undelivered.length - options.overflow.maxUndelivered;
+          if (excess > 0) {
+            const dropIds = undelivered.slice(0, excess).map((row) => row.id);
+            yield* executor
+              .delete(companionInboxNotices)
+              .where(inArray(companionInboxNotices.id, dropIds))
+              .run();
+            overflowDropped = dropIds.length;
+            yield* upsertExpiredSummary(executor, {
+              recipient: notice.recipient,
+              sourceId: notice.sourceId,
+              sourceLabel: notice.sourceLabel,
+              access: notice.access,
+              onSettled: notice.onSettled,
+              nowIso: options.overflow.nowIso,
+              addedCount: overflowDropped,
+              buildSummary: options.overflow.buildSummary,
+            });
+          }
+        }
+
         return {
           enqueued: true,
-          replaced: false,
+          replaced,
           ...(options?.consumeWebhookId === undefined ? {} : { consumed: true }),
-          notice: inserted,
+          ...(overflowDropped > 0 ? { overflowDropped } : {}),
+          notice: saved,
         } satisfies EnqueueNoticeResult;
       });
 
-    return options?.consumeWebhookId === undefined
-      ? yield* catchQuery(runEnqueue(db))
-      : yield* catchQuery(db.transaction((tx) => runEnqueue(tx)));
+    const needsTransaction =
+      options?.consumeWebhookId !== undefined || options?.overflow !== undefined;
+    return needsTransaction
+      ? yield* catchQueryWithCodec(db.transaction((tx) => runEnqueue(tx)))
+      : yield* catchQueryWithCodec(runEnqueue(db));
   });
+
+  const expireNoticesWithSummaries = (
+    ids: ReadonlyArray<string>,
+    nowIso: string,
+    buildSummary: (
+      group: ExpireSummaryGroup,
+    ) => Effect.Effect<WebhookExpiredSummarySpec, InboxPayloadCodecError>,
+  ) =>
+    ids.length === 0
+      ? Effect.succeed<ExpireWithSummariesResult>({ expiredIds: [], summaries: [] })
+      : catchQueryWithCodec(
+          db.transaction((tx) =>
+            Effect.gen(function* () {
+              const expiredRows = yield* tx
+                .update(companionInboxNotices)
+                .set({ deliveryState: "expired" })
+                .where(
+                  and(
+                    inArray(companionInboxNotices.id, [...ids]),
+                    inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+                  ),
+                )
+                .returning({
+                  id: companionInboxNotices.id,
+                  recipientEnvironmentId: companionInboxNotices.recipientEnvironmentId,
+                  recipientThreadId: companionInboxNotices.recipientThreadId,
+                  source: companionInboxNotices.source,
+                  sourceId: companionInboxNotices.sourceId,
+                  sourceLabel: companionInboxNotices.sourceLabel,
+                  kind: companionInboxNotices.kind,
+                  access: companionInboxNotices.access,
+                  onSettled: companionInboxNotices.onSettled,
+                })
+                .all();
+
+              const groups = new Map<
+                string,
+                {
+                  readonly recipient: ThreadRef;
+                  readonly sourceId: string;
+                  readonly sourceLabel: string | null;
+                  readonly access: McpAccess;
+                  readonly onSettled: InboxOnSettled;
+                  readonly count: number;
+                }
+              >();
+              for (const row of expiredRows) {
+                if (row.source !== "webhook" || row.kind !== "webhook") {
+                  continue;
+                }
+                const recipient: ThreadRef = {
+                  environmentId: row.recipientEnvironmentId,
+                  threadId: row.recipientThreadId,
+                };
+                const key = `${threadRefKey(recipient)}|${row.sourceId}`;
+                const existing = groups.get(key);
+                groups.set(key, {
+                  recipient,
+                  sourceId: row.sourceId,
+                  sourceLabel: existing?.sourceLabel ?? row.sourceLabel,
+                  access: existing?.access ?? row.access,
+                  onSettled: existing?.onSettled ?? row.onSettled,
+                  count: (existing?.count ?? 0) + 1,
+                });
+              }
+
+              const summaries: Array<InboxNoticeHeader> = [];
+              for (const group of groups.values()) {
+                const summaryHeader = yield* upsertExpiredSummary(tx, {
+                  recipient: group.recipient,
+                  sourceId: group.sourceId,
+                  sourceLabel: group.sourceLabel,
+                  access: group.access,
+                  onSettled: group.onSettled,
+                  nowIso,
+                  addedCount: group.count,
+                  buildSummary: (existingPayloadJson, addedCount) =>
+                    buildSummary({
+                      recipient: group.recipient,
+                      sourceId: group.sourceId,
+                      sourceLabel: group.sourceLabel,
+                      access: group.access,
+                      onSettled: group.onSettled,
+                      existingPayloadJson,
+                      addedCount,
+                    }),
+                });
+                summaries.push(summaryHeader);
+              }
+
+              return {
+                expiredIds: expiredRows.map((row) => row.id),
+                summaries,
+              } satisfies ExpireWithSummariesResult;
+            }),
+          ),
+        );
 
   const listUndeliveredHeaders = catchQuery(
     db
@@ -636,6 +950,7 @@ export const make = Effect.gen(function* () {
 
   return CompanionInboxRepository.of({
     enqueue,
+    expireNoticesWithSummaries,
     listUndeliveredHeaders,
     listUndeliveredHeadersForRecipient,
     listUndeliveredHeadersForSource,

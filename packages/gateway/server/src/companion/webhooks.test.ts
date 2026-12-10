@@ -43,7 +43,12 @@ import type { McpCaller } from "../mcp/grants.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { CompanionUnknownEnvironmentError } from "./error.ts";
 import { CompanionFollows, layer as companionFollowsLayer } from "./follows.ts";
-import { CompanionInbox, layer as companionInboxLayer } from "./inbox.ts";
+import {
+  CompanionInbox,
+  type InboxNoticePayload,
+  layer as companionInboxLayer,
+  type WebhookNoticePayload,
+} from "./inbox.ts";
 import {
   callCompanionTool,
   FOLLOW_TOOL,
@@ -347,6 +352,15 @@ const pass = (seconds: number) =>
     { discard: true },
   );
 
+const expectWebhookNotice = (notice: InboxNoticePayload | undefined): WebhookNoticePayload => {
+  assert.isDefined(notice);
+  assert.equal(notice.kind, "webhook");
+  if (notice.kind !== "webhook") {
+    assert.fail(`Expected webhook notice, got ${notice.kind}`);
+  }
+  return notice;
+};
+
 const signHmac = (secret: string, body: string) =>
   `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
@@ -540,18 +554,15 @@ describe("CompanionWebhooks", () => {
           // Yield returns untrusted webhook notice with selected headers and parsed JSON.
           const drained = yield* inbox.yield(recipient, 10);
           assert.equal(drained.notices.length, 1);
-          const notice = drained.notices[0];
-          assert.equal(notice?.kind, "webhook");
-          if (notice?.kind === "webhook") {
-            assert.isTrue(notice.untrustedExternalData);
-            assert.equal(notice.hookId, hmacHook.id);
-            assert.equal(notice.hookName, "github-ci");
-            assert.equal(notice.headers["x-github-event"], "workflow_run");
-            assert.isUndefined(notice.headers["x-hub-signature-256"]);
-            assert.isUndefined(notice.headers["authorization"]);
-            assert.deepStrictEqual(notice.payload, { action: "completed", conclusion: "success" });
-            assert.isFalse(notice.truncated);
-          }
+          const notice = expectWebhookNotice(drained.notices[0]);
+          assert.isTrue(notice.untrustedExternalData);
+          assert.equal(notice.hookId, hmacHook.id);
+          assert.equal(notice.hookName, "github-ci");
+          assert.equal(notice.headers["x-github-event"], "workflow_run");
+          assert.isUndefined(notice.headers["x-hub-signature-256"]);
+          assert.isUndefined(notice.headers["authorization"]);
+          assert.deepStrictEqual(notice.payload, { action: "completed", conclusion: "success" });
+          assert.isFalse(notice.truncated);
 
           // 2. Bearer webhook
           const bearerHook = yield* webhooks.create({
@@ -578,10 +589,8 @@ describe("CompanionWebhooks", () => {
             202,
           );
           const bearerDrained = yield* inbox.yield(recipient, 10);
-          assert.equal(bearerDrained.notices[0]?.kind, "webhook");
-          if (bearerDrained.notices[0]?.kind === "webhook") {
-            assert.equal(bearerDrained.notices[0].payload, "plain text event");
-          }
+          const bearerNotice = expectWebhookNotice(bearerDrained.notices[0]);
+          assert.equal(bearerNotice.payload, "plain text event");
 
           // 3. verify: "none" with once: true deletes itself after first accepted event.
           const onceHook = yield* webhooks.create({
@@ -627,11 +636,7 @@ describe("CompanionWebhooks", () => {
         const medium = yield* postHook(hook.url, { body: mediumBody, headers: auth });
         assert.equal(medium.status, 202);
         const drained = yield* inbox.yield(recipient, 10);
-        if (drained.notices[0]?.kind === "webhook") {
-          assert.isTrue(drained.notices[0].truncated);
-        } else {
-          assert.fail("Expected webhook notice");
-        }
+        assert.isTrue(expectWebhookNotice(drained.notices[0]).truncated);
 
         // Exhaust per-hook rate limit -> 429
         for (let i = 1; i < WEBHOOK_RATE_LIMIT_MAX; i++) {
@@ -686,12 +691,10 @@ describe("CompanionWebhooks", () => {
         );
         const coalesced = yield* inbox.yield(recipient, 10);
         assert.equal(coalesced.notices.length, 1);
-        if (coalesced.notices[0]?.kind === "webhook") {
-          assert.deepStrictEqual(coalesced.notices[0].payload, {
-            workflow_run: { id: 99 },
-            status: "completed",
-          });
-        }
+        assert.deepStrictEqual(expectWebhookNotice(coalesced.notices[0]).payload, {
+          workflow_run: { id: 99 },
+          status: "completed",
+        });
 
         // Debounce batching with max flush
         const batchHook = yield* webhooks.create({
@@ -801,10 +804,7 @@ describe("CompanionWebhooks", () => {
         yield* pass(2);
         assert.equal(environments.sent.length, 1);
         const held = yield* inbox.yield(recipient, 10);
-        assert.equal(
-          held.notices[0]?.kind === "webhook" ? held.notices[0].payload : null,
-          "held-event",
-        );
+        assert.equal(expectWebhookNotice(held.notices[0]).payload, "held-event");
 
         // 3. deliver: wakes even while settled
         yield* inbox.ingest(
@@ -867,10 +867,12 @@ describe("CompanionWebhooks", () => {
           yield* pass(12);
           assert.equal(environments.sent.length, 0);
 
-          // A fresh event whose coalesceKey is literally "expired" must not overwrite the expiry summary.
+          // A fresh event whose coalesceKey is "summary:expired" must not overwrite the expiry summary.
           assert.equal(
-            (yield* postHook(hook.url, { body: encodeJson({ state: "expired" }), headers: auth }))
-              .status,
+            (yield* postHook(hook.url, {
+              body: encodeJson({ state: "summary:expired" }),
+              headers: auth,
+            })).status,
             202,
           );
 
@@ -1004,6 +1006,123 @@ describe("CompanionWebhooks", () => {
         yield* pass(12);
         assert.equal(environments.sent.length, 2);
         assert.equal(environments.sent[1]?.wake, "steer");
+      } finally {
+        yield* stop;
+      }
+    }),
+  );
+
+  it.effect("does not count unverified requests against the hook's verified rate limit", () =>
+    Effect.gen(function* () {
+      const { webhooks, postHook, stop } = yield* makeHarness();
+      try {
+        const hook = yield* webhooks.create({
+          recipient,
+          access: "full-access",
+          publicOrigin,
+          verify: "hmac-sha256",
+        });
+        // Flood with unverified requests exceeding WEBHOOK_RATE_LIMIT_MAX.
+        for (let i = 0; i < WEBHOOK_RATE_LIMIT_MAX + 5; i++) {
+          const res = yield* postHook(hook.url, {
+            body: `{"bad":${i}}`,
+            headers: { "x-hub-signature-256": "sha256=" + "0".repeat(64) },
+          });
+          assert.equal(res.status, 401);
+        }
+        // A properly signed request must still be accepted immediately.
+        const body = `{"good":true}`;
+        const ok = yield* postHook(hook.url, {
+          body,
+          headers: {
+            "content-type": "application/json",
+            "x-hub-signature-256": signHmac(hook.secret!, body),
+          },
+        });
+        assert.equal(ok.status, 202);
+      } finally {
+        yield* stop;
+      }
+    }),
+  );
+
+  it.effect("enforces the per-thread active webhook cap", () =>
+    Effect.gen(function* () {
+      const { webhooks, stop } = yield* makeHarness();
+      try {
+        for (let i = 0; i < 50; i++) {
+          yield* webhooks.create({
+            recipient,
+            access: "full-access",
+            publicOrigin,
+            name: `hook-${i}`,
+            verify: "bearer",
+          });
+        }
+        const overCap = yield* Effect.exit(
+          webhooks.create({
+            recipient,
+            access: "full-access",
+            publicOrigin,
+            name: "hook-51",
+            verify: "bearer",
+          }),
+        );
+        assert.isTrue(Exit.isFailure(overCap));
+      } finally {
+        yield* stop;
+      }
+    }),
+  );
+
+  it.effect("steers mid-turn only when all ready notices in the batch want steer", () =>
+    Effect.gen(function* () {
+      const { inbox, webhooks, environments, postHook, stop } = yield* makeHarness();
+      try {
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { activityRunStatus: "running", status: "running" }),
+        );
+        const queueHook = yield* webhooks.create({
+          recipient,
+          access: "full-access",
+          publicOrigin,
+          verify: "bearer",
+          wake: "queue",
+        });
+        const steerHook = yield* webhooks.create({
+          recipient,
+          access: "full-access",
+          publicOrigin,
+          verify: "bearer",
+          wake: "steer",
+        });
+        assert.equal(
+          (yield* postHook(queueHook.url, {
+            body: "queued-event",
+            headers: { authorization: `Bearer ${queueHook.secret!}` },
+          })).status,
+          202,
+        );
+        assert.equal(
+          (yield* postHook(steerHook.url, {
+            body: "steer-event",
+            headers: { authorization: `Bearer ${steerHook.secret!}` },
+          })).status,
+          202,
+        );
+        // Mixed queue + steer batch must NOT steer mid-turn.
+        yield* pass(4);
+        assert.equal(environments.sent.length, 0);
+
+        // Once the recipient finishes its turn, the mixed batch wakes in queue mode.
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { activityRunStatus: null, status: "completed" }),
+        );
+        yield* pass(2);
+        assert.equal(environments.sent.length, 1);
+        assert.equal(environments.sent[0]?.wake, "queue");
       } finally {
         yield* stop;
       }

@@ -1,6 +1,7 @@
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
+import type * as SqlError from "effect/sql/SqlError";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -61,17 +62,31 @@ const toRecord = (row: Row): CompanionWebhookRow => ({
   expiresAt: row.expiresAt,
 });
 
-const catchQuery = <A>(effect: Effect.Effect<A, EffectDrizzleQueryError>) =>
+const catchQuery = <A>(effect: Effect.Effect<A, EffectDrizzleQueryError | SqlError.SqlError>) =>
   effect.pipe(
     Effect.catchTags({
       EffectDrizzleQueryError: (error) => queryError("companionWebhooks", error),
+      SqlError: (error) =>
+        Effect.fail(
+          new DatabaseError({ operation: "companionWebhooks", reason: "query", cause: error }),
+        ),
     }),
   );
+
+export interface CreateWebhookResult {
+  readonly created: boolean;
+  readonly deletedExpiredIds: ReadonlyArray<string>;
+}
 
 export class CompanionWebhookRepository extends Context.Service<
   CompanionWebhookRepository,
   {
     readonly create: (webhook: CompanionWebhookRow) => Effect.Effect<void, DatabaseError>;
+    readonly createWithLimit: (
+      webhook: CompanionWebhookRow,
+      maxPerRecipient: number,
+      nowIso: string,
+    ) => Effect.Effect<CreateWebhookResult, DatabaseError>;
     readonly findById: (
       id: string,
     ) => Effect.Effect<CompanionWebhookRow | undefined, DatabaseError>;
@@ -84,9 +99,13 @@ export class CompanionWebhookRepository extends Context.Service<
       recipient: ThreadRef,
       id: string,
     ) => Effect.Effect<boolean, DatabaseError>;
-    readonly deleteForRecipient: (recipient: ThreadRef) => Effect.Effect<number, DatabaseError>;
-    readonly deleteForEnvironment: (environmentId: string) => Effect.Effect<number, DatabaseError>;
-    readonly deleteExpired: (nowIso: string) => Effect.Effect<number, DatabaseError>;
+    readonly deleteForRecipient: (
+      recipient: ThreadRef,
+    ) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
+    readonly deleteForEnvironment: (
+      environmentId: string,
+    ) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
+    readonly deleteExpired: (nowIso: string) => Effect.Effect<ReadonlyArray<string>, DatabaseError>;
   }
 >()("@t3code-gateway/server/db/companion-webhook-repository/CompanionWebhookRepository") {}
 
@@ -118,6 +137,62 @@ export const make = Effect.gen(function* () {
         })
         .run()
         .pipe(Effect.asVoid),
+    );
+
+  const createWithLimit = (webhook: CompanionWebhookRow, maxPerRecipient: number, nowIso: string) =>
+    catchQuery(
+      db.transaction((tx) =>
+        Effect.gen(function* () {
+          const expiredRows = yield* tx
+            .delete(companionWebhooks)
+            .where(lte(companionWebhooks.expiresAt, nowIso))
+            .returning({ id: companionWebhooks.id })
+            .all();
+          const countRows = yield* tx
+            .select({ count: sql<number>`count(*)` })
+            .from(companionWebhooks)
+            .where(
+              and(
+                eq(companionWebhooks.recipientEnvironmentId, webhook.recipient.environmentId),
+                eq(companionWebhooks.recipientThreadId, webhook.recipient.threadId),
+              ),
+            )
+            .all();
+          const activeCount = Number(countRows[0]?.count ?? 0);
+          if (activeCount >= maxPerRecipient) {
+            return {
+              created: false,
+              deletedExpiredIds: expiredRows.map((row) => row.id),
+            } satisfies CreateWebhookResult;
+          }
+          yield* tx
+            .insert(companionWebhooks)
+            .values({
+              id: webhook.id,
+              recipientEnvironmentId: webhook.recipient.environmentId,
+              recipientThreadId: webhook.recipient.threadId,
+              name: webhook.name,
+              tokenEncrypted: webhook.tokenEncrypted,
+              verifyMode: webhook.verifyMode,
+              secretEncrypted: webhook.secretEncrypted,
+              access: webhook.access,
+              once: webhook.once,
+              wakeMode: webhook.wakeMode,
+              onSettled: webhook.onSettled,
+              retentionSeconds: webhook.retentionSeconds,
+              coalesceKey: webhook.coalesceKey,
+              batchDebounceSeconds: webhook.batch?.debounceSeconds ?? null,
+              batchMax: webhook.batch?.max ?? null,
+              createdAt: webhook.createdAt,
+              expiresAt: webhook.expiresAt,
+            })
+            .run();
+          return {
+            created: true,
+            deletedExpiredIds: expiredRows.map((row) => row.id),
+          } satisfies CreateWebhookResult;
+        }),
+      ),
     );
 
   const findById = (id: string) =>
@@ -194,7 +269,7 @@ export const make = Effect.gen(function* () {
         )
         .returning({ id: companionWebhooks.id })
         .all()
-        .pipe(Effect.map((rows) => rows.length)),
+        .pipe(Effect.map((rows) => rows.map((row) => row.id))),
     );
 
   const deleteForEnvironment = (environmentId: string) =>
@@ -204,7 +279,7 @@ export const make = Effect.gen(function* () {
         .where(eq(companionWebhooks.recipientEnvironmentId, environmentId))
         .returning({ id: companionWebhooks.id })
         .all()
-        .pipe(Effect.map((rows) => rows.length)),
+        .pipe(Effect.map((rows) => rows.map((row) => row.id))),
     );
 
   const deleteExpired = (nowIso: string) =>
@@ -214,11 +289,12 @@ export const make = Effect.gen(function* () {
         .where(lte(companionWebhooks.expiresAt, nowIso))
         .returning({ id: companionWebhooks.id })
         .all()
-        .pipe(Effect.map((rows) => rows.length)),
+        .pipe(Effect.map((rows) => rows.map((row) => row.id))),
     );
 
   return CompanionWebhookRepository.of({
     create,
+    createWithLimit,
     findById,
     listAll,
     listForRecipient,

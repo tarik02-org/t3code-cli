@@ -31,7 +31,12 @@ import {
   type InboxPayloadCodecError,
 } from "./error.ts";
 import type { ThreadRef } from "./follow.ts";
-import { CompanionInbox, WEBHOOK_UNTRUSTED_WARNING, type WebhookNoticePayload } from "./inbox.ts";
+import {
+  CompanionInbox,
+  MAX_UNDELIVERED_EVENTS_PER_HOOK,
+  WEBHOOK_UNTRUSTED_WARNING,
+  type WebhookNoticePayload,
+} from "./inbox.ts";
 import { observeProjection } from "./turn.ts";
 
 export const WEBHOOK_MAX_BODY_BYTES = 256 * 1024;
@@ -43,7 +48,9 @@ export const MAX_BATCH_DEBOUNCE_SECONDS = 300;
 export const DEFAULT_BATCH_MAX = 50;
 export const MAX_BATCH_MAX = 500;
 export const WEBHOOK_RATE_LIMIT_MAX = 30;
+export const WEBHOOK_FAILED_AUTH_RATE_LIMIT_MAX = 120;
 export const WEBHOOK_RATE_LIMIT_WINDOW_MS = 60_000;
+export const MAX_WEBHOOKS_PER_THREAD = 50;
 
 const MAX_HEADER_VALUE_LENGTH = 512;
 const MAX_NAME_LENGTH = 100;
@@ -404,6 +411,35 @@ export class CompanionWebhooks extends Context.Service<
   }
 >()("@t3code-gateway/server/companion/webhooks/CompanionWebhooks") {}
 
+const sweepWindowMap = (windows: Map<string, Array<number>>, cutoff: number) => {
+  for (const [id, timestamps] of windows) {
+    const recent = timestamps.filter((ts) => ts > cutoff);
+    if (recent.length === 0) {
+      windows.delete(id);
+    } else if (recent.length !== timestamps.length) {
+      windows.set(id, recent);
+    }
+  }
+};
+
+const checkWindowLimit = (
+  windows: Map<string, Array<number>>,
+  hookId: string,
+  maxRequests: number,
+  nowMs: number,
+): number | null => {
+  const cutoff = nowMs - WEBHOOK_RATE_LIMIT_WINDOW_MS;
+  const recent = (windows.get(hookId) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxRequests) {
+    windows.set(hookId, recent);
+    const oldest = recent[0] ?? nowMs;
+    return Math.max(1, Math.ceil((oldest + WEBHOOK_RATE_LIMIT_WINDOW_MS - nowMs) / 1_000));
+  }
+  recent.push(nowMs);
+  windows.set(hookId, recent);
+  return null;
+};
+
 export const make = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
   const inbox = yield* CompanionInbox;
@@ -412,20 +448,27 @@ export const make = Effect.gen(function* () {
   const crypto = yield* GatewayCrypto;
   const onceLock = yield* Semaphore.make(1);
 
-  /** Sliding-window request timestamps per webhook id for rate limiting. */
+  /** Sliding-window timestamps for verified requests per webhook id. */
   const rateWindows = new Map<string, Array<number>>();
+  /** Separate, looser sliding-window timestamps for failed signature attempts per webhook id. */
+  const failedAuthRateWindows = new Map<string, Array<number>>();
+  let lastSweepAtMs = 0;
 
-  const checkRateLimit = (hookId: string, nowMs: number): number | null => {
-    const cutoff = nowMs - WEBHOOK_RATE_LIMIT_WINDOW_MS;
-    const recent = (rateWindows.get(hookId) ?? []).filter((ts) => ts > cutoff);
-    if (recent.length >= WEBHOOK_RATE_LIMIT_MAX) {
-      rateWindows.set(hookId, recent);
-      const oldest = recent[0] ?? nowMs;
-      return Math.max(1, Math.ceil((oldest + WEBHOOK_RATE_LIMIT_WINDOW_MS - nowMs) / 1_000));
+  const clearRateLimits = (ids: ReadonlyArray<string>) => {
+    for (const id of ids) {
+      rateWindows.delete(id);
+      failedAuthRateWindows.delete(id);
     }
-    recent.push(nowMs);
-    rateWindows.set(hookId, recent);
-    return null;
+  };
+
+  const maybeSweepRateWindows = (nowMs: number) => {
+    if (nowMs - lastSweepAtMs < WEBHOOK_RATE_LIMIT_WINDOW_MS) {
+      return;
+    }
+    lastSweepAtMs = nowMs;
+    const cutoff = nowMs - WEBHOOK_RATE_LIMIT_WINDOW_MS;
+    sweepWindowMap(rateWindows, cutoff);
+    sweepWindowMap(failedAuthRateWindows, cutoff);
   };
 
   const create = Effect.fn("CompanionWebhooks.create")(function* (input: CreateWebhookInput) {
@@ -547,23 +590,31 @@ export const make = Effect.gen(function* () {
     }
 
     const expiresAt = expiresAtMs === null ? null : iso(expiresAtMs);
-    yield* repository.create({
-      id,
-      recipient,
-      name,
-      tokenEncrypted,
-      verifyMode: input.verify,
-      secretEncrypted,
-      access: input.access,
-      once,
-      wakeMode: input.wake ?? "queue",
-      onSettled: input.onSettled ?? "skip",
-      retentionSeconds,
-      coalesceKey,
-      batch,
-      createdAt: iso(nowMs),
-      expiresAt,
-    });
+    const created = yield* repository.createWithLimit(
+      {
+        id,
+        recipient,
+        name,
+        tokenEncrypted,
+        verifyMode: input.verify,
+        secretEncrypted,
+        access: input.access,
+        once,
+        wakeMode: input.wake ?? "queue",
+        onSettled: input.onSettled ?? "skip",
+        retentionSeconds,
+        coalesceKey,
+        batch,
+        createdAt: iso(nowMs),
+        expiresAt,
+      },
+      MAX_WEBHOOKS_PER_THREAD,
+      iso(nowMs),
+    );
+    clearRateLimits(created.deletedExpiredIds);
+    if (!created.created) {
+      return yield* invalid(`A thread can have at most ${MAX_WEBHOOKS_PER_THREAD} active webhooks`);
+    }
 
     const url = `${stripTrailingSlash(input.publicOrigin)}/hooks/${id}/${token}`;
     return {
@@ -577,7 +628,9 @@ export const make = Effect.gen(function* () {
   const list = Effect.fn("CompanionWebhooks.list")(function* (recipientInput: ThreadRef) {
     const recipient = yield* checkThreadId(recipientInput);
     const nowMs = yield* Clock.currentTimeMillis;
-    yield* repository.deleteExpired(iso(nowMs));
+    const expiredIds = yield* repository.deleteExpired(iso(nowMs));
+    clearRateLimits(expiredIds);
+    maybeSweepRateWindows(nowMs);
     const rows = yield* repository.listForRecipient(recipient);
     return rows.map(toSummary);
   });
@@ -593,7 +646,7 @@ export const make = Effect.gen(function* () {
     }
     const deleted = yield* repository.deleteForRecipientById(recipient, trimmedId);
     if (deleted) {
-      rateWindows.delete(trimmedId);
+      clearRateLimits([trimmedId]);
     }
     return deleted;
   });
@@ -643,6 +696,7 @@ export const make = Effect.gen(function* () {
       return { kind: "payload_too_large" } satisfies WebhookIngestOutcome;
     }
     const nowMs = yield* Clock.currentTimeMillis;
+    maybeSweepRateWindows(nowMs);
     const hook = yield* repository.findById(input.id);
     if (hook === undefined) {
       return { kind: "not_found" } satisfies WebhookIngestOutcome;
@@ -651,7 +705,7 @@ export const make = Effect.gen(function* () {
       const expiresAtMs = parseIsoMs(hook.expiresAt);
       if (expiresAtMs !== null && expiresAtMs <= nowMs) {
         yield* repository.deleteById(hook.id);
-        rateWindows.delete(hook.id);
+        clearRateLimits([hook.id]);
         return { kind: "not_found" } satisfies WebhookIngestOutcome;
       }
     }
@@ -662,19 +716,32 @@ export const make = Effect.gen(function* () {
       return { kind: "not_found" } satisfies WebhookIngestOutcome;
     }
 
-    const retryAfterSeconds = checkRateLimit(hook.id, nowMs);
-    if (retryAfterSeconds !== null) {
-      return { kind: "rate_limited", retryAfterSeconds } satisfies WebhookIngestOutcome;
-    }
-
     const lowerHeaders: Record<string, string | undefined> = {};
     for (const [k, v] of Object.entries(input.headers)) {
       lowerHeaders[k.toLowerCase()] = v;
     }
 
+    // Verify authenticity before counting against the verified rate limit so unverified traffic cannot starve real senders.
     const verified = yield* verifySignature(hook, lowerHeaders, input.rawBody);
     if (!verified.ok) {
+      const failedRetryAfter = checkWindowLimit(
+        failedAuthRateWindows,
+        hook.id,
+        WEBHOOK_FAILED_AUTH_RATE_LIMIT_MAX,
+        nowMs,
+      );
+      if (failedRetryAfter !== null) {
+        return {
+          kind: "rate_limited",
+          retryAfterSeconds: failedRetryAfter,
+        } satisfies WebhookIngestOutcome;
+      }
       return { kind: "unauthorized", message: verified.message } satisfies WebhookIngestOutcome;
+    }
+
+    const retryAfterSeconds = checkWindowLimit(rateWindows, hook.id, WEBHOOK_RATE_LIMIT_MAX, nowMs);
+    if (retryAfterSeconds !== null) {
+      return { kind: "rate_limited", retryAfterSeconds } satisfies WebhookIngestOutcome;
     }
 
     const selectedHeaders = selectWebhookHeaders(lowerHeaders);
@@ -702,7 +769,8 @@ export const make = Effect.gen(function* () {
       sourceId: hook.id,
       sourceLabel: hook.name,
       kind: "webhook",
-      coalesceKey: coalesceValue,
+      // Namespace user-extracted coalesce keys so they can never collide with expiry summaries (`summary:expired`).
+      coalesceKey: coalesceValue === null ? null : `event:${coalesceValue}`,
       payload: noticePayload,
       access: hook.access,
       wakeMode: hook.wakeMode,
@@ -711,6 +779,7 @@ export const make = Effect.gen(function* () {
       availableAtMs: hook.batch !== null ? nowMs + hook.batch.debounceSeconds * 1_000 : nowMs,
       expiresAtMs: nowMs + hook.retentionSeconds * 1_000,
       batch: hook.batch,
+      maxUndeliveredForSource: MAX_UNDELIVERED_EVENTS_PER_HOOK,
       ...(hook.once ? { consumeWebhookId: hook.id } : {}),
     });
 
@@ -720,43 +789,51 @@ export const make = Effect.gen(function* () {
       if (enqueued.consumed !== true) {
         return { kind: "not_found" } satisfies WebhookIngestOutcome;
       }
-      rateWindows.delete(hook.id);
+      clearRateLimits([hook.id]);
     }
 
     return { kind: "accepted", noticeId: enqueued.notice.id } satisfies WebhookIngestOutcome;
   });
+
+  const deleteForRecipientAndClear = (recipient: ThreadRef, operation: string) =>
+    repository.deleteForRecipient(recipient).pipe(
+      Effect.tap((deletedIds) => Effect.sync(() => clearRateLimits(deletedIds))),
+      logDatabaseError(operation),
+    );
 
   const snapshot = Effect.fn("CompanionWebhooks.snapshot")(function* (
     environmentId: string,
     listSnapshot: OrchestrationV2ThreadShellSnapshot,
   ) {
     for (const shell of listSnapshot.archivedThreads) {
-      yield* repository
-        .deleteForRecipient({ environmentId, threadId: shell.id })
-        .pipe(logDatabaseError("delete archived thread"));
+      yield* deleteForRecipientAndClear(
+        { environmentId, threadId: shell.id },
+        "delete archived thread",
+      );
     }
   });
 
   const ingestShell = (environmentId: string, shell: OrchestrationV2ThreadShell) =>
     shell.archivedAt !== null || shell.deletedAt !== null
-      ? repository
-          .deleteForRecipient({ environmentId, threadId: shell.id })
-          .pipe(logDatabaseError("delete archived thread"))
+      ? deleteForRecipientAndClear({ environmentId, threadId: shell.id }, "delete archived thread")
       : Effect.void;
 
   const forget = (environmentId: string, threadId: string) =>
-    repository
-      .deleteForRecipient({ environmentId, threadId })
-      .pipe(logDatabaseError("delete removed thread"));
+    deleteForRecipientAndClear({ environmentId, threadId }, "delete removed thread");
 
   const forgetEnvironment = (environmentId: string) =>
-    repository
-      .deleteForEnvironment(environmentId)
-      .pipe(logDatabaseError("delete removed environment"));
+    repository.deleteForEnvironment(environmentId).pipe(
+      Effect.tap((deletedIds) => Effect.sync(() => clearRateLimits(deletedIds))),
+      logDatabaseError("delete removed environment"),
+    );
 
   const environmentIds = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
-    yield* repository.deleteExpired(iso(nowMs)).pipe(logDatabaseError("delete expired"));
+    maybeSweepRateWindows(nowMs);
+    yield* repository.deleteExpired(iso(nowMs)).pipe(
+      Effect.tap((deletedIds) => Effect.sync(() => clearRateLimits(deletedIds))),
+      logDatabaseError("delete expired"),
+    );
     const rows = yield* repository.listAll.pipe(
       Effect.catchTag("DatabaseError", (error) =>
         Effect.logWarning("Could not list companion webhook environments").pipe(

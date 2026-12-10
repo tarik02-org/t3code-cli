@@ -32,6 +32,7 @@ import {
   EnvironmentRepository,
   layer as environmentRepositoryLayer,
 } from "../db/environment-repository.ts";
+import { DatabaseError } from "../db/errors.ts";
 import { companionInboxNotices } from "../db/schema.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { CompanionSendError, CompanionUnknownEnvironmentError } from "./error.ts";
@@ -42,6 +43,7 @@ import {
   isFollowNoticePayload,
   make as makeCompanionInbox,
   terminalNoticeRetentionMs,
+  WEBHOOK_UNTRUSTED_WARNING,
 } from "./inbox.ts";
 import { batchWindowMs, nextStep, type NoticePayload } from "./turn.ts";
 import { wakeMessage } from "./yield.ts";
@@ -847,5 +849,134 @@ describe("CompanionInbox", () => {
         const remainingRows = yield* db.select().from(companionInboxNotices).all();
         assert.equal(remainingRows.length, 0);
       }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "drops oldest undelivered webhook events past the per-hook cap into the expiry summary",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+
+        for (let i = 1; i <= 5; i++) {
+          yield* TestClock.adjust(Duration.millis(10));
+          yield* inbox.enqueue({
+            recipient,
+            source: "webhook",
+            sourceId: "hook-overflow",
+            sourceLabel: "ci-hook",
+            kind: "webhook",
+            payload: {
+              kind: "webhook",
+              untrustedExternalData: true,
+              warning: WEBHOOK_UNTRUSTED_WARNING,
+              hookId: "hook-overflow",
+              hookName: "ci-hook",
+              receivedAt: DateTime.formatIso(at(i * 10)),
+              headers: {},
+              payload: { seq: i },
+              truncated: false,
+            },
+            access: "full-access",
+            requestId: `req-overflow-${i}`,
+            maxUndeliveredForSource: 3,
+          });
+        }
+
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.equal(drained.notices.length, 4);
+        const events = drained.notices.filter((notice) => notice.kind === "webhook");
+        const summaries = drained.notices.filter((notice) => notice.kind === "webhook_expired");
+        assert.deepStrictEqual(
+          events.map((notice) => notice.payload),
+          [{ seq: 3 }, { seq: 4 }, { seq: 5 }],
+        );
+        assert.deepStrictEqual(summaries, [
+          {
+            kind: "webhook_expired",
+            hookId: "hook-overflow",
+            hookName: "ci-hook",
+            expiredCount: 2,
+            message: "2 events from hook ci-hook expired undelivered",
+          },
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect("does not double-count expired webhook notices when expiry persistence fails", () =>
+    Effect.gen(function* () {
+      yield* addEnvironments;
+      const realRepo = yield* CompanionInboxRepository;
+      let failOnce = true;
+      const flakyRepoLayer = Layer.succeed(
+        CompanionInboxRepository,
+        CompanionInboxRepository.of({
+          ...realRepo,
+          expireNoticesWithSummaries: (ids, nowIso, buildSummary) => {
+            if (failOnce) {
+              failOnce = false;
+              return Effect.fail(
+                new DatabaseError({ operation: "companionInbox", reason: "query" }),
+              );
+            }
+            return realRepo.expireNoticesWithSummaries(ids, nowIso, buildSummary);
+          },
+        }),
+      );
+
+      const environments = makeEnvironments();
+      const scope = yield* Scope.make();
+      const inbox = yield* makeCompanionInbox.pipe(
+        Effect.provide(Layer.merge(environments.layer, flakyRepoLayer)),
+        Scope.provide(scope),
+      );
+      environments.setOfflineMode("unavailable");
+
+      for (let i = 1; i <= 2; i++) {
+        yield* inbox.enqueue({
+          recipient,
+          source: "webhook",
+          sourceId: "hook-tx",
+          sourceLabel: "tx-hook",
+          kind: "webhook",
+          payload: {
+            kind: "webhook",
+            untrustedExternalData: true,
+            warning: WEBHOOK_UNTRUSTED_WARNING,
+            hookId: "hook-tx",
+            hookName: "tx-hook",
+            receivedAt: DateTime.formatIso(at(0)),
+            headers: {},
+            payload: { seq: i },
+            truncated: false,
+          },
+          access: "full-access",
+          requestId: `req-tx-${i}`,
+          expiresAtMs: 5_000,
+        });
+      }
+
+      yield* TestClock.adjust(Duration.seconds(10));
+      // First tick fails inside expireNoticesWithSummaries -> no summary written, no rows expired.
+      yield* inbox.tick;
+      const afterFailure = yield* realRepo.listUndeliveredHeaders;
+      assert.equal(afterFailure.filter((row) => row.kind === "webhook_expired").length, 0);
+      assert.equal(afterFailure.filter((row) => row.kind === "webhook").length, 2);
+
+      // Next tick succeeds -> exact count (2, never 4) is recorded in ONE summary notice.
+      yield* inbox.tick;
+      const drained = yield* inbox.yield(recipient, 5);
+      assert.deepStrictEqual(drained.notices, [
+        {
+          kind: "webhook_expired",
+          hookId: "hook-tx",
+          hookName: "tx-hook",
+          expiredCount: 2,
+          message: "2 events from hook tx-hook expired undelivered",
+        },
+      ]);
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(Effect.scoped, Effect.provide(database)),
   );
 });
