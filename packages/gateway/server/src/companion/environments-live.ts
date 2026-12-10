@@ -136,6 +136,8 @@ export const make = Effect.gen(function* () {
             Effect.fail(environmentError(row.environmentId, error.message, error)),
           DatabaseError: (error) =>
             Effect.fail(environmentError(row.environmentId, error.message, error)),
+          SecretEncryptionError: (error) =>
+            Effect.fail(environmentError(row.environmentId, error.message, error)),
         }),
       );
       if (token.length === 0) {

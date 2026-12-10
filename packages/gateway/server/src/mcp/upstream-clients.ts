@@ -64,6 +64,12 @@ const isStaleConnection = (error: unknown) =>
 export const upstreamClientKey = (environment: EnvironmentRow, access: McpAccess) =>
   `${environment.environmentId}\u0000${environment.endpoint}\u0000${access}`;
 
+// The 401 reaches the caller either way; a token left stored is rejected and dropped next time.
+const logInvalidateFailure = (environment: EnvironmentRow, error: { readonly message: string }) =>
+  Effect.logWarning("Could not invalidate a rejected MCP token").pipe(
+    Effect.annotateLogs({ environmentId: environment.environmentId, reason: error.message }),
+  );
+
 /** A shared upstream client; an evicted one closes once its last call finishes. */
 interface PooledClient {
   readonly client: Promise<Client>;
@@ -131,15 +137,10 @@ export const make = Effect.gen(function* () {
           if (response.status === 401) {
             await run(
               credentials.invalidate(environment.environmentId, access, token).pipe(
-                // The 401 reaches the caller either way; a token left stored is rejected and dropped next time.
-                Effect.catchTag("DatabaseError", (error) =>
-                  Effect.logWarning("Could not invalidate a rejected MCP token").pipe(
-                    Effect.annotateLogs({
-                      environmentId: environment.environmentId,
-                      reason: error.message,
-                    }),
-                  ),
-                ),
+                Effect.catchTags({
+                  DatabaseError: (error) => logInvalidateFailure(environment, error),
+                  SecretEncryptionError: (error) => logInvalidateFailure(environment, error),
+                }),
               ),
             );
           }

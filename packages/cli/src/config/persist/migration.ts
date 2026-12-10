@@ -22,6 +22,7 @@ export const readEncryptedConfigFromValue = Effect.fn("readEncryptedConfigFromVa
   value: unknown,
 ) {
   return yield* Effect.gen(function* () {
+    // Not a v2 file: it is read as v1, and that decode's error is the one reported.
     const v2 = yield* Schema.decodeUnknownEffect(StoredConfigV2FileSchema)(value).pipe(
       Effect.option,
     );
@@ -59,7 +60,7 @@ export const migrateV1FileToEncrypted = Effect.fn("migrateV1FileToEncrypted")(fu
     ),
   );
   const normalizedUrl = yield* normalizeHttpBaseUrl(config.url).pipe(
-    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
   );
   const crypto = yield* T3CredentialCrypto;
   const token = yield* crypto.encrypt({

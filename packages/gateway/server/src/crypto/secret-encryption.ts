@@ -3,10 +3,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { GatewayRuntimeConfig } from "../config.ts";
-import { GatewayCrypto } from "./gateway-crypto.ts";
+import { GatewayCrypto, GatewayCryptoError } from "./gateway-crypto.ts";
 
 const KEY_LENGTH = 32;
 const NONCE_LENGTH = 12;
@@ -37,7 +38,9 @@ export class SecretEncryptionError extends Schema.TaggedError<SecretEncryptionEr
     path: Schema.optionalKey(Schema.String),
     expectedBytes: Schema.optionalKey(Schema.Number),
     actualBytes: Schema.optionalKey(Schema.Number),
-    cause: Schema.optionalKey(Schema.Unknown),
+    cause: Schema.optionalKey(
+      Schema.Union([Schema.instanceOf(PlatformError.PlatformError), GatewayCryptoError]),
+    ),
   },
 ) {
   override get message() {

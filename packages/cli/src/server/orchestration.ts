@@ -96,7 +96,7 @@ export class T3CodeOrchestration extends Context.Service<T3CodeOrchestration, Or
 const requestThreadSnapshot = <A>(input: {
   readonly threadId: string;
   readonly description: string;
-  readonly load: Effect.Effect<A, unknown>;
+  readonly load: Effect.Effect<A, ThreadSnapshotRequestError["cause"]>;
 }) =>
   input.load.pipe(
     Effect.mapError(

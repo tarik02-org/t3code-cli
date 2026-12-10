@@ -1,8 +1,8 @@
 import { EffectDrizzleQueryError, MigratorInitError } from "drizzle-orm/effect-core/errors";
 import * as Effect from "effect/Effect";
-import type * as PlatformError from "effect/PlatformError";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
-import type * as SqlError from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 const DatabaseOperation = Schema.Literals([
   "ensureDirectory",
@@ -55,7 +55,15 @@ export class DatabaseError extends Schema.TaggedError<DatabaseError>()("Database
   operation: DatabaseOperation,
   reason: DatabaseFailureReason,
   path: Schema.optionalKey(Schema.String),
-  cause: Schema.optionalKey(Schema.Unknown),
+  cause: Schema.optionalKey(
+    Schema.Union([
+      EffectDrizzleQueryError,
+      MigratorInitError,
+      SqlError.SqlError,
+      Schema.instanceOf(PlatformError.PlatformError),
+      Schema.instanceOf(Schema.SchemaError),
+    ]),
+  ),
 }) {
   override get message() {
     return databaseMessage(this.operation, this.reason);

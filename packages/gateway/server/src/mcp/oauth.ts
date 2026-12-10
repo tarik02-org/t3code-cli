@@ -14,8 +14,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { hashSessionToken } from "../auth/session.ts";
-import { SecretEncryption } from "../crypto/secret-encryption.ts";
-import { DatabaseError } from "../db/errors.ts";
+import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import { McpGrantRepository, type McpGrantRow } from "../db/mcp-grant-repository.ts";
 import { createBearerToken, McpGrants } from "./grants.ts";
 
@@ -251,7 +251,7 @@ export class McpOAuth extends Context.Service<
   {
     readonly register: (
       registration: McpClientRegistration,
-    ) => Effect.Effect<RegisteredMcpClient, McpOAuthRegistrationError | DatabaseError>;
+    ) => Effect.Effect<RegisteredMcpClient, McpOAuthRegistrationError | SecretEncryptionError>;
     readonly validateAuthorization: (
       urls: McpOAuthUrls,
       request: McpAuthorizationRequest,
@@ -289,11 +289,6 @@ export const make = Effect.gen(function* () {
   const digests = yield* Digest.Digest;
   const pendingCodes = new Map<string, PendingCode>();
 
-  const sealFailure = Effect.mapError(
-    (error: { readonly message: string }) =>
-      new DatabaseError({ operation: "mcpGrant", reason: "unknown", cause: error }),
-  );
-
   const register = (registration: McpClientRegistration) =>
     Effect.gen(function* () {
       // RFC 7591 §3.2.1 lets the server replace requested metadata: every client is public here,
@@ -316,9 +311,7 @@ export const make = Effect.gen(function* () {
       }
       const name =
         registration.client_name?.trim().slice(0, MAX_CLIENT_NAME_LENGTH) || "MCP client";
-      const sealed = yield* secrets
-        .encrypt(encodeRegisteredClient({ v: 1, name, redirectUris }))
-        .pipe(sealFailure);
+      const sealed = yield* secrets.encrypt(encodeRegisteredClient({ v: 1, name, redirectUris }));
       return {
         clientId: `${CLIENT_ID_PREFIX}${Base64Url.encode(sealed)}`,
         name,
@@ -335,6 +328,7 @@ export const make = Effect.gen(function* () {
       if (Result.isFailure(sealed)) {
         return null;
       }
+      // A client id the gateway's key cannot open was not issued here.
       const opened = yield* secrets.decrypt(Buffer.from(sealed.success)).pipe(Effect.result);
       if (Result.isFailure(opened)) {
         return null;

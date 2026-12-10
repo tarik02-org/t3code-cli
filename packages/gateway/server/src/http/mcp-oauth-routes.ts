@@ -123,7 +123,7 @@ export const layer = Layer.effectDiscard(
             Effect.succeed(
               json({ error: "invalid_client_metadata", error_description: "Unreadable body" }, 400),
             ),
-          DatabaseError: (error) =>
+          SecretEncryptionError: (error) =>
             Effect.succeed(json({ error: "server_error", error_description: error.message }, 500)),
         }),
       ),

@@ -21,6 +21,7 @@ import * as Predicate from "effect/Predicate";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Schema from "effect/Schema";
 
+import { SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import { DatabaseError } from "../db/errors.ts";
 import { McpRelayError, RelayRpcError } from "../mcp/upstream-clients.ts";
 
@@ -39,6 +40,7 @@ const RemoteEnvironmentAuthInvalidJsonErrorSchema = Schema.declare(
 const CompanionEnvironmentCause = Schema.Union([
   EnvironmentFailure,
   DatabaseError,
+  SecretEncryptionError,
   ConnectionPersistenceError,
   ConnectionTransientError,
   ConnectionBlockedError,

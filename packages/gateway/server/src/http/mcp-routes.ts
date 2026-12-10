@@ -55,7 +55,9 @@ export const layer = Layer.effectDiscard(
       }
 
       const webRequest = yield* HttpServerRequest.toWeb(request).pipe(
-        Effect.mapError(() => new McpRelayError({ message: "Could not read the request" })),
+        Effect.mapError(
+          (cause) => new McpRelayError({ message: "Could not read the request", cause }),
+        ),
       );
       const response = yield* relay.handle(webRequest, caller);
       return HttpServerResponse.fromWeb(response);

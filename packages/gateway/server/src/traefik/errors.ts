@@ -1,3 +1,4 @@
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 export const TraefikWriteFailureReason = Schema.Literals([
@@ -16,7 +17,7 @@ export class TraefikWriteError extends Schema.TaggedError<TraefikWriteError>()(
   {
     reason: TraefikWriteFailureReason,
     path: Schema.String,
-    cause: Schema.Unknown,
+    cause: Schema.instanceOf(PlatformError.PlatformError),
   },
 ) {
   override get message() {

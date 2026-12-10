@@ -69,6 +69,7 @@ function createKeyringKeystore(keyring: KeyringModule): MasterKeyKeystore {
         try {
           return parseKeyringPassword(entry.getPassword());
         } catch {
+          // Any keyring failure means the key file is used instead, as when the keyring is missing.
           return {
             kind: "unavailable" as const,
             message: "failed to read credential key from OS keyring",

@@ -65,7 +65,7 @@ export function buildResolvedConfigFromEnv(input: {
   readonly envToken: string;
 }) {
   return normalizeHttpBaseUrl(input.envUrl).pipe(
-    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
     Effect.map((normalizedUrl) => {
       return {
         url: normalizedUrl,
@@ -91,7 +91,7 @@ export function buildResolvedConfigFromStored(input: {
       );
     }
     const normalizedUrl = yield* normalizeHttpBaseUrl(selectedEnvironment.url).pipe(
-      Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+      Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
     );
     return {
       url: normalizedUrl,
