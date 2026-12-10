@@ -166,6 +166,7 @@ const makeService = (inbox: CompanionInbox["Service"], ownsInbox: boolean) =>
         const key = followKey(follow);
         follows.delete(key);
         targetRetryAt.delete(key);
+        yield* inbox.dropSource(follow.follower, threadRefKey(follow.target));
         yield* repository.remove(follow).pipe(logDatabaseError("remove"));
         yield* Effect.logInfo(`Companion follow ${key} ended: ${reason}`);
       }
@@ -223,23 +224,52 @@ const makeService = (inbox: CompanionInbox["Service"], ownsInbox: boolean) =>
 
     const tick = Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
-      const due = yield* locked(
+      const { due, staleAsks } = yield* locked(
         Effect.sync(() => {
           const items: Array<{ readonly follow: Follow; readonly notice: Notice }> = [];
+          const invalidate: Array<{
+            readonly recipient: ThreadRef;
+            readonly sourceId: string;
+            readonly keepDedupeKey: string | null;
+          }> = [];
           for (const follow of follows.values()) {
             const key = followKey(follow);
+            const entry = seen.get(threadRefKey(follow.target));
+            if (entry === undefined) {
+              continue;
+            }
+            const observation = observe(entry, nowMs);
+            // If a previously queued `asks` request is no longer pending, drop its stale notice.
+            if (follow.lastRequestId !== null) {
+              const activeRequestKey =
+                observation.kind === "asks"
+                  ? followNoticeDedupeKey(follow.target, {
+                      key: { field: "request", id: observation.requestId },
+                    })
+                  : null;
+              if (observation.kind !== "asks" || observation.requestId !== follow.lastRequestId) {
+                invalidate.push({
+                  recipient: follow.follower,
+                  sourceId: threadRefKey(follow.target),
+                  keepDedupeKey: activeRequestKey,
+                });
+              }
+            }
             if ((targetRetryAt.get(key) ?? 0) > nowMs) {
               continue;
             }
-            const entry = seen.get(threadRefKey(follow.target));
-            const notice = entry === undefined ? null : dueNotice(follow, observe(entry, nowMs));
+            const notice = dueNotice(follow, observation);
             if (notice !== null) {
               items.push({ follow, notice });
             }
           }
-          return items;
+          return { due: items, staleAsks: invalidate };
         }),
       );
+
+      for (const entry of staleAsks) {
+        yield* inbox.dropSourceKind(entry.recipient, entry.sourceId, "asks", entry.keepDedupeKey);
+      }
 
       for (const item of due) {
         const key = followKey(item.follow);

@@ -186,6 +186,13 @@ export class CompanionInbox extends Context.Service<
       shell: OrchestrationV2ThreadShell,
     ) => Effect.Effect<void>;
     readonly forget: (environmentId: string, threadId: string) => Effect.Effect<void>;
+    readonly dropSource: (recipient: ThreadRef, sourceId: string) => Effect.Effect<void>;
+    readonly dropSourceKind: (
+      recipient: ThreadRef,
+      sourceId: string,
+      kind: string,
+      keepDedupeKey?: string | null,
+    ) => Effect.Effect<void>;
     readonly forgetEnvironment: (environmentId: string) => Effect.Effect<void>;
     /** Environments with undelivered notices or waiting `yield` callers. */
     readonly environmentIds: Effect.Effect<ReadonlySet<string>>;
@@ -592,6 +599,25 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const dropSource = (recipient: ThreadRef, sourceId: string) =>
+    locked(
+      repository
+        .deleteUndeliveredForSource(recipient, sourceId)
+        .pipe(logDatabaseError("clear ended source notices in")),
+    );
+
+  const dropSourceKind = (
+    recipient: ThreadRef,
+    sourceId: string,
+    kind: string,
+    keepDedupeKey?: string | null,
+  ) =>
+    locked(
+      repository
+        .deleteUndeliveredForSourceKind(recipient, sourceId, kind, keepDedupeKey)
+        .pipe(logDatabaseError("invalidate stale notices in")),
+    );
+
   const forgetEnvironment = (environmentId: string) =>
     locked(
       Effect.gen(function* () {
@@ -649,6 +675,8 @@ export const make = Effect.gen(function* () {
     snapshot,
     ingest,
     forget,
+    dropSource,
+    dropSourceKind,
     forgetEnvironment,
     environmentIds,
     tick,
