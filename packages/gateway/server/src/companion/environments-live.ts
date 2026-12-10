@@ -23,6 +23,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import type { InboxWakeMode } from "../db/schema.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
 import { AdminTokenRotation } from "../environments/admin-token-rotation.ts";
 import { McpUpstreamClients } from "../mcp/upstream-clients.ts";
@@ -279,6 +280,7 @@ export const make = Effect.gen(function* () {
       readonly message: string;
       readonly requestId: string;
       readonly access: McpAccess;
+      readonly wake?: InboxWakeMode;
     },
   ) =>
     upstreams
@@ -291,7 +293,8 @@ export const make = Effect.gen(function* () {
             arguments: {
               threadId: input.threadId,
               message: input.message,
-              mode: "queue",
+              // `mode: "steer"` fails when no run is active; `"auto"` steers a running turn or starts an idle one.
+              mode: input.wake === "steer" ? "auto" : "queue",
               clientRequestId: input.requestId,
             },
           }) as Promise<CallToolResult>,

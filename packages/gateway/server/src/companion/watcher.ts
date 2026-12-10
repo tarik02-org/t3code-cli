@@ -10,6 +10,7 @@ import { CompanionEnvironments } from "./environments.ts";
 import { CompanionEnvironmentError } from "./error.ts";
 import { CompanionFollows } from "./follows.ts";
 import { CompanionInbox } from "./inbox.ts";
+import { CompanionWebhooks } from "./webhooks.ts";
 
 /** The first retry after a stream ends; each failed attempt doubles it, up to `maxReconnectDelay`. */
 const minReconnectDelay = Duration.seconds(5);
@@ -46,6 +47,7 @@ export const runCompanionWatcher = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
   const follows = yield* CompanionFollows;
   const inbox = yield* CompanionInbox;
+  const webhooks = yield* CompanionWebhooks;
 
   const watchEnvironment = (environmentId: string) => {
     const handleItem = (item: OrchestrationV2ShellStreamItem) => {
@@ -54,16 +56,25 @@ export const runCompanionWatcher = Effect.gen(function* () {
           return isThreadListSnapshot(item)
             ? inbox
                 .snapshot(environmentId, item.snapshot)
-                .pipe(Effect.andThen(follows.snapshot(environmentId, item.snapshot)))
+                .pipe(
+                  Effect.andThen(follows.snapshot(environmentId, item.snapshot)),
+                  Effect.andThen(webhooks.snapshot(environmentId, item.snapshot)),
+                )
             : Effect.void;
         case "thread.updated":
           return inbox
             .ingest(environmentId, item.thread)
-            .pipe(Effect.andThen(follows.ingest(environmentId, item.thread)));
+            .pipe(
+              Effect.andThen(follows.ingest(environmentId, item.thread)),
+              Effect.andThen(webhooks.ingestShell(environmentId, item.thread)),
+            );
         case "thread.removed":
           return inbox
             .forget(environmentId, item.threadId)
-            .pipe(Effect.andThen(follows.forget(environmentId, item.threadId)));
+            .pipe(
+              Effect.andThen(follows.forget(environmentId, item.threadId)),
+              Effect.andThen(webhooks.forget(environmentId, item.threadId)),
+            );
         default:
           return Effect.void;
       }
@@ -131,7 +142,10 @@ export const runCompanionWatcher = Effect.gen(function* () {
         error.removed
           ? inbox
               .forgetEnvironment(environmentId)
-              .pipe(Effect.andThen(follows.forgetEnvironment(environmentId)))
+              .pipe(
+                Effect.andThen(follows.forgetEnvironment(environmentId)),
+                Effect.andThen(webhooks.forgetEnvironment(environmentId)),
+              )
           : Effect.void,
       ),
     );
@@ -144,6 +158,7 @@ export const runCompanionWatcher = Effect.gen(function* () {
     const wanted = new Set<string>([
       ...(yield* follows.environmentIds),
       ...(yield* inbox.environmentIds),
+      ...(yield* webhooks.environmentIds),
     ]);
     for (const environmentId of active) {
       if (!wanted.has(environmentId)) {

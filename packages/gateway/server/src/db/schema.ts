@@ -158,6 +158,8 @@ export const companionFollows = sqliteTable(
     targetThreadId: text("target_thread_id").notNull(),
     /** The relay access the follow was made with; the follower is woken at it. */
     access: text("access").$type<McpAccess>().notNull(),
+    /** How wakes are delivered to the follower thread. */
+    wakeMode: text("wake_mode").$type<InboxWakeMode>().notNull().default("queue"),
     followedAt: text("followed_at").notNull(),
     /** The last run and request the follower was told about, so each is told once. */
     lastRunId: text("last_run_id"),
@@ -223,6 +225,40 @@ export const companionInboxNotices = sqliteTable(
       table.recipientEnvironmentId,
       table.recipientThreadId,
       table.dedupeKey,
+    ),
+  ],
+);
+
+export type WebhookVerifyMode = "none" | "hmac-sha256" | "bearer";
+
+/** External webhook endpoint bound to a recipient thread's inbox. */
+export const companionWebhooks = sqliteTable(
+  "companion_webhooks",
+  {
+    id: text("id").primaryKey(),
+    recipientEnvironmentId: text("recipient_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    recipientThreadId: text("recipient_thread_id").notNull(),
+    name: text("name"),
+    tokenEncrypted: blob("token_encrypted", { mode: "buffer" }).notNull(),
+    verifyMode: text("verify_mode").$type<WebhookVerifyMode>().notNull(),
+    secretEncrypted: blob("secret_encrypted", { mode: "buffer" }),
+    access: text("access").$type<McpAccess>().notNull(),
+    once: integer("once", { mode: "boolean" }).notNull().default(false),
+    wakeMode: text("wake_mode").$type<InboxWakeMode>().notNull().default("queue"),
+    onSettled: text("on_settled").$type<InboxOnSettled>().notNull().default("skip"),
+    retentionSeconds: integer("retention_seconds").notNull(),
+    coalesceKey: text("coalesce_key"),
+    batchDebounceSeconds: integer("batch_debounce_seconds"),
+    batchMax: integer("batch_max"),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at"),
+  },
+  (table) => [
+    index("idx_companion_webhooks_recipient").on(
+      table.recipientEnvironmentId,
+      table.recipientThreadId,
     ),
   ],
 );

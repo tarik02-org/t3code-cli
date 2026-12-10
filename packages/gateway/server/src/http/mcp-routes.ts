@@ -59,7 +59,7 @@ export const layer = Layer.effectDiscard(
           (cause) => new McpRelayError({ message: "Could not read the request", cause }),
         ),
       );
-      const response = yield* relay.handle(webRequest, caller);
+      const response = yield* relay.handle(webRequest, caller, origin);
       return HttpServerResponse.fromWeb(response);
     }).pipe(
       Effect.catchTags({

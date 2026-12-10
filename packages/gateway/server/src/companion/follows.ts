@@ -14,6 +14,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { CompanionFollowRepository } from "../db/companion-follow-repository.ts";
 import type { DatabaseError } from "../db/errors.ts";
+import type { InboxWakeMode } from "../db/schema.ts";
 import { CompanionEnvironments } from "./environments.ts";
 import {
   type CompanionEnvironmentError,
@@ -21,7 +22,7 @@ import {
   type CompanionUnknownEnvironmentError,
 } from "./error.ts";
 import { type Follow, followKey, type ThreadRef, threadRefKey } from "./follow.ts";
-import { CompanionInbox } from "./inbox.ts";
+import { CompanionInbox, isFollowNoticePayload } from "./inbox.ts";
 import { latestAssistantMessage, noticeRequest, runAnswer, threadLastError } from "./projection.ts";
 import {
   batchWindowMs,
@@ -99,6 +100,7 @@ export class CompanionFollows extends Context.Service<
       readonly follower: ThreadRef;
       readonly target: ThreadRef;
       readonly access: McpAccess;
+      readonly wake?: InboxWakeMode;
     }) => Effect.Effect<FollowResult, CompanionError>;
     /** Ends the follower's follow of `target`, or every follow of it without one. */
     readonly unfollow: (input: {
@@ -305,7 +307,7 @@ export const make = Effect.gen(function* () {
         }
         const dedupeKey = followNoticeDedupeKey(item.follow.target, item.notice);
         // Under the lock, so an unfollow that ran while rendering can't be undone by this enqueue;
-        // the follow's current access also covers a re-follow at another level.
+        // the follow's current access and wake mode also cover a re-follow with other settings.
         const enqueued = yield* locked(
           Effect.gen(function* () {
             const currentFollow = follows.get(key);
@@ -321,7 +323,7 @@ export const make = Effect.gen(function* () {
               coalesceKey: followCoalesceKey(item.follow.target),
               payload,
               access: currentFollow.access,
-              wakeMode: "queue",
+              wakeMode: currentFollow.wakeMode,
               onSettled: "deliver",
               requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
               availableAtMs: nowMs + batchWindowMs,
@@ -367,13 +369,18 @@ export const make = Effect.gen(function* () {
     follower: ThreadRef,
     seconds: number,
   ) {
-    return yield* inbox.yield(follower, seconds);
+    const received = yield* inbox.yield(follower, seconds);
+    return {
+      ...received,
+      notices: received.notices.filter(isFollowNoticePayload),
+    };
   });
 
   const follow = Effect.fn("CompanionFollows.follow")(function* (input: {
     readonly follower: ThreadRef;
     readonly target: ThreadRef;
     readonly access: McpAccess;
+    readonly wake?: InboxWakeMode;
   }) {
     const follower = yield* checkThreadId(input.follower);
     const target = yield* checkThreadId(input.target);
@@ -418,17 +425,19 @@ export const make = Effect.gen(function* () {
           seen.set(threadRefKey(target), { observation });
         }
         const existing = follows.get(key);
-        // Following again keeps what was told, at the access of the newer call.
+        const wakeMode: InboxWakeMode = input.wake ?? existing?.wakeMode ?? "queue";
+        // Following again keeps what was told, at the access and wake mode of the newer call.
         const next: Follow =
           existing === undefined
             ? {
                 follower,
                 target,
                 access: input.access,
+                wakeMode,
                 followedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
                 ...initialMemory(observation),
               }
-            : { ...existing, access: input.access };
+            : { ...existing, access: input.access, wakeMode };
         yield* repository.save(next);
         follows.set(key, next);
         if (existing === undefined) {
