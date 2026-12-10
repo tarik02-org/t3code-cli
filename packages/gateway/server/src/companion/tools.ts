@@ -9,6 +9,7 @@ import { CompanionInvalidRequestError } from "./error.ts";
 import type { ThreadRef } from "./follow.ts";
 import type { CompanionFollows } from "./follows.ts";
 import type { CompanionInbox } from "./inbox.ts";
+import { WebhookVerifyMode } from "./schema.ts";
 import type { CompanionWebhooks } from "./webhooks.ts";
 import { wakeMessage, yieldSeconds } from "./yield.ts";
 
@@ -99,7 +100,7 @@ export const companionTools: ReadonlyArray<Tool> = [
   {
     name: WEBHOOK_CREATE_TOOL,
     title: "Create a webhook for a thread",
-    description: `Create a public webhook URL that delivers incoming HTTP POST events into your thread's inbox (drained through \`${YIELD_TOOL}\`, never inlined into the wake message). Returns \`{ id, url, secret?, expiresAt }\`; save \`secret\` now because it is returned once. \`verify: 'hmac-sha256'\` checks GitHub-compatible \`X-Hub-Signature-256: sha256=<hex>\`; \`verify: 'bearer'\` checks \`Authorization: Bearer <secret>\`; \`verify: 'none'\` is only allowed with \`once: true\` and an expiry of at most 24h. Requires MCP access that allows t3_thread_send. Hooks are deleted automatically when the thread is archived.`,
+    description: `Create a public webhook URL that delivers incoming HTTP POST events into your thread's inbox (drained through \`${YIELD_TOOL}\`, never inlined into the wake message). Returns \`{ id, url, secret?, expiresAt }\`; save \`secret\` now because it is returned once. \`verify: 'standard-webhooks'\` checks Standard Webhooks v1 (\`webhook-id\`, \`webhook-timestamp\`, \`webhook-signature: v1,<base64>\`, returning a \`whsec_<base64>\` secret); \`verify: 'hmac-sha256'\` checks GitHub-compatible \`X-Hub-Signature-256: sha256=<hex>\`; \`verify: 'bearer'\` checks \`Authorization: Bearer <secret>\`; \`verify: 'none'\` is only allowed with \`once: true\` and an expiry of at most 24h. Requires MCP access that allows t3_thread_send. Hooks are deleted automatically when the thread is archived.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -125,7 +126,7 @@ export const companionTools: ReadonlyArray<Tool> = [
         },
         verify: {
           type: "string",
-          enum: ["none", "hmac-sha256", "bearer"],
+          enum: ["none", "standard-webhooks", "hmac-sha256", "bearer"],
           description: "Request authentication mode.",
         },
         ...wakeProperty,
@@ -224,7 +225,7 @@ const WebhookCreateArguments = Schema.Struct({
   expiresAt: Schema.optional(Schema.String),
   ttl: Schema.optional(DurationInput),
   retention: Schema.optional(DurationInput),
-  verify: Schema.Literals(["none", "hmac-sha256", "bearer"]),
+  verify: WebhookVerifyMode,
   wake: Schema.optional(WakeMode),
   onSettled: Schema.optional(Schema.Literals(["skip", "deliver", "hold"])),
   coalesceKey: Schema.optional(Schema.String),

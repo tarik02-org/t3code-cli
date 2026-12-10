@@ -12,5 +12,10 @@ export type InboxWakeMode = typeof InboxWakeMode.Type;
 export const InboxOnSettled = Schema.Literals(["skip", "deliver", "hold"]);
 export type InboxOnSettled = typeof InboxOnSettled.Type;
 
-export const WebhookVerifyMode = Schema.Literals(["none", "hmac-sha256", "bearer"]);
+export const WebhookVerifyMode = Schema.Literals([
+  "none",
+  "standard-webhooks",
+  "hmac-sha256",
+  "bearer",
+]);
 export type WebhookVerifyMode = typeof WebhookVerifyMode.Type;

@@ -386,13 +386,6 @@ export const make = Effect.gen(function* () {
                   cause: error,
                 }),
               ),
-            GatewayCryptoError: (error) =>
-              Effect.fail(
-                new McpRelayError({
-                  message: `Could not generate webhook credentials: ${error.message}`,
-                  cause: error,
-                }),
-              ),
           }),
         );
       }

@@ -357,6 +357,14 @@ const expectWebhookNotice = (notice: InboxNoticePayload | undefined): WebhookNot
 const signHmac = (secret: string, body: string) =>
   `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
+const signStandardWebhook = (secret: string, id: string, timestamp: string, body: string) => {
+  const rawKey = Buffer.from(secret.slice("whsec_".length), "base64");
+  const digest = createHmac("sha256", rawKey)
+    .update(Buffer.concat([Buffer.from(`${id}.${timestamp}.`, "utf8"), Buffer.from(body, "utf8")]))
+    .digest("base64");
+  return `v1,${digest}`;
+};
+
 describe("coalesce path helpers", () => {
   it("parses and evaluates simple JSON paths while rejecting unsafe or malformed paths", () => {
     assert.isNotNull(parseCoalescePath("$.workflow_run.id"));
@@ -1120,5 +1128,404 @@ describe("CompanionWebhooks", () => {
         yield* stop;
       }
     }),
+  );
+
+  it.effect(
+    "creates standard-webhooks secrets with whsec_ prefix, hides them in list, and delivers verified events via gateway_yield",
+    () =>
+      Effect.gen(function* () {
+        const nowSec = 1_700_000_000;
+        yield* TestClock.setTime(nowSec * 1_000);
+        const { follows, inbox, webhooks, environments, postHook, stop } = yield* makeHarness();
+        try {
+          const services = { inbox, webhooks, publicOrigin };
+          yield* inbox.ingest(recipient.environmentId, makeShell(recipient.threadId));
+
+          const createdRes = yield* callCompanionTool(
+            follows,
+            fullAccessCaller,
+            envRows,
+            WEBHOOK_CREATE_TOOL,
+            {
+              followerEnvironment: "laptop",
+              followerThreadId: recipient.threadId,
+              name: "std-hook",
+              verify: "standard-webhooks",
+            },
+            services,
+          );
+          const created = createdRes.structuredContent as {
+            id: string;
+            url: string;
+            secret: string;
+          };
+          assert.isTrue(created.secret.startsWith("whsec_"));
+          const rawSecretBase64 = created.secret.slice("whsec_".length);
+          const decodedSecret = Buffer.from(rawSecretBase64, "base64");
+          assert.equal(decodedSecret.byteLength, 32);
+          assert.equal(decodedSecret.toString("base64"), rawSecretBase64);
+
+          const listedRes = yield* callCompanionTool(
+            follows,
+            fullAccessCaller,
+            envRows,
+            WEBHOOK_LIST_TOOL,
+            { followerEnvironment: "laptop", followerThreadId: recipient.threadId },
+            services,
+          );
+          const listedText = encodeJson(listedRes.structuredContent);
+          assert.include(listedText, created.id);
+          assert.include(listedText, "standard-webhooks");
+          assert.notInclude(listedText, created.secret);
+          assert.notInclude(listedText, created.url);
+
+          const msgId = "msg_01J9STANDARDWEBHOOK";
+          const timestamp = String(nowSec);
+          const body = encodeJson({ type: "deployment.ready", id: "dep_123" });
+          const res = yield* postHook(created.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": msgId,
+              "webhook-timestamp": timestamp,
+              "webhook-signature": signStandardWebhook(created.secret, msgId, timestamp, body),
+            },
+          });
+          assert.equal(res.status, 202);
+
+          yield* pass(2);
+          assert.equal(environments.sent.length, 1);
+          assert.equal(environments.sent[0]?.message, wakeMessage);
+
+          const yielded = yield* callCompanionTool(
+            follows,
+            fullAccessCaller,
+            envRows,
+            YIELD_TOOL,
+            {
+              followerEnvironment: "laptop",
+              followerThreadId: recipient.threadId,
+              timeoutSeconds: 5,
+            },
+            services,
+          );
+          const notices = (yielded.structuredContent as { notices: Array<InboxNoticePayload> })
+            .notices;
+          assert.equal(notices.length, 1);
+          const notice = expectWebhookNotice(notices[0]);
+          assert.isTrue(notice.untrustedExternalData);
+          assert.equal(notice.hookId, created.id);
+          assert.equal(notice.hookName, "std-hook");
+          assert.equal(notice.headers["webhook-id"], msgId);
+          assert.equal(notice.headers["webhook-timestamp"], timestamp);
+          assert.isUndefined(notice.headers["webhook-signature"]);
+          assert.deepStrictEqual(notice.payload, { type: "deployment.ready", id: "dep_123" });
+        } finally {
+          yield* stop;
+        }
+      }),
+  );
+
+  it.effect(
+    "accepts standard-webhooks requests with rotated signatures and boundary timestamps",
+    () =>
+      Effect.gen(function* () {
+        const nowSec = 1_700_000_000;
+        yield* TestClock.setTime(nowSec * 1_000);
+        const { webhooks, postHook, stop } = yield* makeHarness();
+        try {
+          const hook = yield* webhooks.create({
+            recipient,
+            access: "full-access",
+            publicOrigin,
+            verify: "standard-webhooks",
+          });
+          const body = encodeJson({ ok: true });
+          const timestamp = String(nowSec);
+          const wrongSig = `v1,${Buffer.alloc(32, 0).toString("base64")}`;
+
+          // Multiple v1 signatures (key rotation: wrong + valid)
+          const rotated = yield* postHook(hook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": "msg_rotated",
+              "webhook-timestamp": timestamp,
+              "webhook-signature": `${wrongSig} ${signStandardWebhook(hook.secret!, "msg_rotated", timestamp, body)}`,
+            },
+          });
+          assert.equal(rotated.status, 202);
+
+          // Mixed versions (v2 ignored + v1 valid)
+          const mixedVersions = yield* postHook(hook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": "msg_mixed",
+              "webhook-timestamp": timestamp,
+              "webhook-signature": `v2,other-signature ${signStandardWebhook(hook.secret!, "msg_mixed", timestamp, body)}`,
+            },
+          });
+          assert.equal(mixedVersions.status, 202);
+
+          // Malformed v1 token followed by valid v1 token
+          const malformedThenValid = yield* postHook(hook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": "msg_malformed_then_valid",
+              "webhook-timestamp": timestamp,
+              "webhook-signature": `v1,not!base64 ${signStandardWebhook(hook.secret!, "msg_malformed_then_valid", timestamp, body)}`,
+            },
+          });
+          assert.equal(malformedThenValid.status, 202);
+
+          // Exact tolerance boundaries (-300s and +300s)
+          for (const boundarySec of [nowSec - 300, nowSec + 300]) {
+            const ts = String(boundarySec);
+            const id = `msg_boundary_${boundarySec}`;
+            const res = yield* postHook(hook.url, {
+              body,
+              headers: {
+                "content-type": "application/json",
+                "webhook-id": id,
+                "webhook-timestamp": ts,
+                "webhook-signature": signStandardWebhook(hook.secret!, id, ts, body),
+              },
+            });
+            assert.equal(res.status, 202);
+          }
+        } finally {
+          yield* stop;
+        }
+      }),
+  );
+
+  it.effect(
+    "rejects invalid standard-webhooks requests with 401 without consuming a once hook or verified rate limit",
+    () =>
+      Effect.gen(function* () {
+        const nowSec = 1_700_000_000;
+        yield* TestClock.setTime(nowSec * 1_000);
+        const { webhooks, postHook, stop } = yield* makeHarness();
+        try {
+          const onceHook = yield* webhooks.create({
+            recipient,
+            access: "full-access",
+            publicOrigin,
+            once: true,
+            verify: "standard-webhooks",
+          });
+          const body = encodeJson({ event: "invoice.paid" });
+          const validTs = String(nowSec);
+          const validId = "msg_valid";
+          const validSig = signStandardWebhook(onceHook.secret!, validId, validTs, body);
+          const wrongSig = `v1,${Buffer.alloc(32, 9).toString("base64")}`;
+
+          const invalidCases: ReadonlyArray<{
+            readonly label: string;
+            readonly body: string;
+            readonly headers: Record<string, string>;
+          }> = [
+            {
+              label: "missing webhook-id",
+              body,
+              headers: { "webhook-timestamp": validTs, "webhook-signature": validSig },
+            },
+            {
+              label: "whitespace-only webhook-id",
+              body,
+              headers: {
+                "webhook-id": "   ",
+                "webhook-timestamp": validTs,
+                "webhook-signature": signStandardWebhook(onceHook.secret!, "   ", validTs, body),
+              },
+            },
+            {
+              label: "missing webhook-timestamp",
+              body,
+              headers: { "webhook-id": validId, "webhook-signature": validSig },
+            },
+            {
+              label: "non-numeric webhook-timestamp",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": "not-a-number",
+                "webhook-signature": signStandardWebhook(
+                  onceHook.secret!,
+                  validId,
+                  "not-a-number",
+                  body,
+                ),
+              },
+            },
+            {
+              label: "float webhook-timestamp",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": `${nowSec}.5`,
+                "webhook-signature": signStandardWebhook(
+                  onceHook.secret!,
+                  validId,
+                  `${nowSec}.5`,
+                  body,
+                ),
+              },
+            },
+            {
+              label: "negative webhook-timestamp",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": "-100",
+                "webhook-signature": signStandardWebhook(onceHook.secret!, validId, "-100", body),
+              },
+            },
+            {
+              label: "expired timestamp (>300s old)",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": String(nowSec - 301),
+                "webhook-signature": signStandardWebhook(
+                  onceHook.secret!,
+                  validId,
+                  String(nowSec - 301),
+                  body,
+                ),
+              },
+            },
+            {
+              label: "future timestamp (>300s ahead)",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": String(nowSec + 301),
+                "webhook-signature": signStandardWebhook(
+                  onceHook.secret!,
+                  validId,
+                  String(nowSec + 301),
+                  body,
+                ),
+              },
+            },
+            {
+              label: "missing webhook-signature",
+              body,
+              headers: { "webhook-id": validId, "webhook-timestamp": validTs },
+            },
+            {
+              label: "wrong signature",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": validTs,
+                "webhook-signature": wrongSig,
+              },
+            },
+            {
+              label: "non-base64 signature",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": validTs,
+                "webhook-signature": "v1,not-valid-base64!!!",
+              },
+            },
+            {
+              label: "wrong-length base64 signature",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": validTs,
+                "webhook-signature": `v1,${Buffer.from("short").toString("base64")}`,
+              },
+            },
+            {
+              label: "tampered body",
+              body: encodeJson({ event: "invoice.tampered" }),
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": validTs,
+                "webhook-signature": validSig,
+              },
+            },
+            {
+              label: "non-v1 only signature",
+              body,
+              headers: {
+                "webhook-id": validId,
+                "webhook-timestamp": validTs,
+                "webhook-signature": validSig.replace(/^v1,/, "v2,"),
+              },
+            },
+          ];
+
+          for (const testCase of invalidCases) {
+            const res = yield* postHook(onceHook.url, {
+              body: testCase.body,
+              headers: testCase.headers,
+            });
+            assert.equal(res.status, 401, `expected 401 for ${testCase.label}`);
+          }
+
+          // None of the 401s consumed the once: true hook; a valid request still succeeds once.
+          const accepted = yield* postHook(onceHook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": validId,
+              "webhook-timestamp": validTs,
+              "webhook-signature": validSig,
+            },
+          });
+          assert.equal(accepted.status, 202);
+
+          // Now the once hook is consumed.
+          const afterConsume = yield* postHook(onceHook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": validId,
+              "webhook-timestamp": validTs,
+              "webhook-signature": validSig,
+            },
+          });
+          assert.equal(afterConsume.status, 404);
+
+          // Failed auth counts against failedAuthRateWindows, not verified rateWindows.
+          const rateHook = yield* webhooks.create({
+            recipient,
+            access: "full-access",
+            publicOrigin,
+            verify: "standard-webhooks",
+          });
+          for (let i = 0; i < WEBHOOK_RATE_LIMIT_MAX + 5; i++) {
+            const bad = yield* postHook(rateHook.url, {
+              body,
+              headers: {
+                "webhook-id": `msg_bad_${i}`,
+                "webhook-timestamp": validTs,
+                "webhook-signature": wrongSig,
+              },
+            });
+            assert.equal(bad.status, 401);
+          }
+          const okAfterFlood = yield* postHook(rateHook.url, {
+            body,
+            headers: {
+              "content-type": "application/json",
+              "webhook-id": "msg_good",
+              "webhook-timestamp": validTs,
+              "webhook-signature": signStandardWebhook(rateHook.secret!, "msg_good", validTs, body),
+            },
+          });
+          assert.equal(okAfterFlood.status, 202);
+        } finally {
+          yield* stop;
+        }
+      }),
   );
 });
