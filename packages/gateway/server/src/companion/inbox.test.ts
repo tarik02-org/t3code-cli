@@ -3,13 +3,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellSnapshot,
+import {
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadShellSnapshot,
+  RunId,
 } from "@tarik02/t3code-client/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -20,15 +22,21 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { configLayer } from "../config.ts";
-import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
+import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
+import {
+  CompanionInboxRepository,
+  layer as companionInboxRepositoryLayer,
+} from "../db/companion-inbox-repository.ts";
 import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
 import {
   EnvironmentRepository,
   layer as environmentRepositoryLayer,
 } from "../db/environment-repository.ts";
+import { companionInboxNotices } from "../db/schema.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
 import { CompanionSendError, CompanionUnknownEnvironmentError } from "./error.ts";
-import { make as makeCompanionInbox } from "./inbox.ts";
+import { make as makeCompanionFollows } from "./follows.ts";
+import { CompanionInbox, make as makeCompanionInbox, terminalNoticeRetentionMs } from "./inbox.ts";
 import { batchWindowMs, nextStep, type NoticePayload } from "./turn.ts";
 import { wakeMessage } from "./yield.ts";
 
@@ -137,7 +145,11 @@ const makeEnvironments = () => {
   };
 };
 
-const database = Layer.mergeAll(companionInboxRepositoryLayer, environmentRepositoryLayer).pipe(
+const database = Layer.mergeAll(
+  companionFollowRepositoryLayer,
+  companionInboxRepositoryLayer,
+  environmentRepositoryLayer,
+).pipe(
   Layer.provideMerge(databaseLayer),
   Layer.provide(
     configLayer.pipe(
@@ -152,22 +164,27 @@ const database = Layer.mergeAll(companionInboxRepositoryLayer, environmentReposi
 const addEnvironments = Effect.gen(function* () {
   yield* (yield* GatewayDatabase).runMigrations;
   const repository = yield* EnvironmentRepository;
-  yield* repository.createEnvironment({
-    environmentId: recipient.environmentId,
-    slug: "laptop",
-    label: "laptop",
-    enabled: true,
-    mcpEnabled: true,
-    endpoint: "https://laptop.example.com",
-    descriptorJson: "{}",
-    browserTokenScopesJson: "[]",
-    adminTokenEncrypted: Buffer.from("token"),
-    adminTokenExpiresAt: null,
-    adminTokenLastCheckedAt: null,
-    adminTokenFailureJson: null,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  });
+  for (const [environmentId, slug] of [
+    [recipient.environmentId, "laptop"],
+    ["env-b", "build-server"],
+  ] as const) {
+    yield* repository.createEnvironment({
+      environmentId,
+      slug,
+      label: slug,
+      enabled: true,
+      mcpEnabled: true,
+      endpoint: `https://${slug}.example.com`,
+      descriptorJson: "{}",
+      browserTokenScopesJson: "[]",
+      adminTokenEncrypted: Buffer.from("token"),
+      adminTokenExpiresAt: null,
+      adminTokenLastCheckedAt: null,
+      adminTokenFailureJson: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+  }
 });
 
 const startInbox = (environments: ReturnType<typeof makeEnvironments>) =>
@@ -246,7 +263,7 @@ describe("CompanionInbox", () => {
       }).pipe(Effect.scoped, Effect.provide(database)),
   );
 
-  it.effect("persists notices and outstanding wake state across restarts", () =>
+  it.effect("resets woken notices back to pending on restart so a fresh wake goes out", () =>
     Effect.gen(function* () {
       yield* addEnvironments;
       const environments = makeEnvironments();
@@ -269,11 +286,11 @@ describe("CompanionInbox", () => {
       yield* first.stop;
       const restarted = yield* startInbox(environments);
       yield* restarted.inbox.ingest(recipient.environmentId, makeShell(recipient.threadId));
-      yield* pass(6);
-      // Wake state was persisted, so no duplicate wake is sent after restart.
-      assert.equal(environments.sent.length, 1);
+      yield* pass(2);
+      // Startup resets `woken` -> `pending` so a fresh wake is sent after restart.
+      assert.equal(environments.sent.length, 2);
 
-      // The notice is still drained by yield after restart.
+      // The notice is still drained once by yield after restart.
       const drained = yield* restarted.inbox.yield(recipient, 10);
       assert.deepStrictEqual(
         drained.notices.map((notice) => notice.message),
@@ -527,6 +544,321 @@ describe("CompanionInbox", () => {
         const drained = yield* Fiber.join(waiting);
         assert.isTrue(drained.timedOut);
         assert.deepStrictEqual(drained.notices, []);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "supersedes undelivered follow notices per target and updates wake access on re-follow",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const target = { environmentId: "env-b", threadId: "thread-target" };
+        const sent: Array<SentWake> = [];
+        const targetMessages: Array<{
+          readonly id: string;
+          readonly role: "user" | "assistant";
+          readonly text: string;
+          readonly runId: string | null;
+          readonly createdBy: "user" | "agent";
+          readonly createdAt: DateTime.Utc;
+        }> = [];
+        const envLayer = Layer.succeed(
+          CompanionEnvironments,
+          CompanionEnvironments.of({
+            resolve: (environmentId) =>
+              Effect.succeed({
+                environmentId,
+                slug: environmentId === recipient.environmentId ? "laptop" : "build-server",
+                readThread: (threadId) =>
+                  Effect.succeed(
+                    fromPartial<OrchestrationV2ThreadProjection>({
+                      thread: fromPartial({
+                        id: threadId,
+                        title: "Target",
+                        archivedAt: null,
+                        deletedAt: null,
+                      }),
+                      runs: [
+                        fromPartial({
+                          id: "run-0",
+                          ordinal: 1,
+                          status: "running",
+                          requestedAt: at(0),
+                          startedAt: at(0),
+                          completedAt: null,
+                        }),
+                      ],
+                      runtimeRequests: [],
+                      messages: threadId === target.threadId ? targetMessages : [],
+                    }),
+                  ),
+                watchShell: Stream.empty,
+                sendAgentMessage: (input) =>
+                  Effect.sync(() => {
+                    sent.push({
+                      environmentId,
+                      threadId: input.threadId,
+                      message: input.message,
+                      requestId: input.requestId,
+                      access: input.access,
+                    });
+                  }),
+              }),
+          }),
+        );
+
+        const scope = yield* Scope.make();
+        const inbox = yield* makeCompanionInbox.pipe(
+          Effect.provide(envLayer),
+          Scope.provide(scope),
+        );
+        const follows = yield* makeCompanionFollows.pipe(
+          Effect.provide(envLayer),
+          Effect.provideService(CompanionInbox, inbox),
+          Scope.provide(scope),
+        );
+        yield* Effect.forkIn(inbox.run, scope);
+        yield* Effect.forkIn(follows.run, scope);
+
+        yield* follows.follow({ follower: recipient, target, access: "approval-required" });
+        // Recipient stays busy mid-turn while target runs twice.
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { activityRunStatus: "running", status: "running" }),
+        );
+
+        targetMessages.push({
+          id: "m1",
+          role: "assistant",
+          text: "RUN_1",
+          runId: "run-1",
+          createdBy: "agent",
+          createdAt: at(1_000),
+        });
+        yield* follows.ingest(
+          target.environmentId,
+          makeShell(target.threadId, {
+            status: "completed",
+            latestRunId: RunId.make("run-1"),
+            latestRunCompletedAt: at(1_000),
+          }),
+        );
+        yield* pass(8);
+
+        // Second run completes before recipient drains -> supersedes RUN_1.
+        targetMessages.push({
+          id: "m2",
+          role: "assistant",
+          text: "RUN_2",
+          runId: "run-2",
+          createdBy: "agent",
+          createdAt: at(9_000),
+        });
+        yield* follows.ingest(
+          target.environmentId,
+          makeShell(target.threadId, {
+            status: "completed",
+            latestRunId: RunId.make("run-2"),
+            latestRunCompletedAt: at(9_000),
+          }),
+        );
+        yield* pass(8);
+
+        // Re-follow at a newer access before the recipient finishes its turn.
+        yield* follows.follow({ follower: recipient, target, access: "full-access" });
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { status: "completed", activityRunStatus: null }),
+        );
+        yield* pass(4);
+
+        // Wake uses the follow's current access (`full-access`).
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0]?.access, "full-access");
+
+        // Yield sees only the latest superseded run (`RUN_2`).
+        const drained = yield* inbox.yield(recipient, 10);
+        assert.deepStrictEqual(
+          drained.notices.map((notice) => notice.message),
+          ["RUN_2"],
+        );
+
+        // Done followed by asks while follower is busy yields only asks.
+        yield* inbox.ingest(
+          recipient.environmentId,
+          makeShell(recipient.threadId, { activityRunStatus: "running", status: "running" }),
+        );
+        targetMessages.push({
+          id: "m3",
+          role: "assistant",
+          text: "RUN_3",
+          runId: "run-3",
+          createdBy: "agent",
+          createdAt: at(20_000),
+        });
+        yield* follows.ingest(
+          target.environmentId,
+          makeShell(target.threadId, {
+            status: "completed",
+            latestRunId: RunId.make("run-3"),
+            latestRunCompletedAt: at(20_000),
+          }),
+        );
+        yield* pass(8);
+        yield* follows.ingest(
+          target.environmentId,
+          makeShell(target.threadId, {
+            status: "running",
+            activeRunId: RunId.make("run-4"),
+            latestRunId: RunId.make("run-3"),
+            pendingRuntimeRequest: fromPartial({ id: "req-ask-1" }),
+          }),
+        );
+        yield* pass(8);
+        const asksDrained = yield* inbox.yield(recipient, 10);
+        assert.deepStrictEqual(
+          asksDrained.notices.map((notice) => notice.kind),
+          ["asks"],
+        );
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect("does not send a spurious wake when yield drains while tick awaits readThread", () =>
+    Effect.gen(function* () {
+      yield* addEnvironments;
+      const sent: Array<SentWake> = [];
+      const readEntered = yield* Deferred.make<void>();
+      const releaseRead = yield* Deferred.make<void>();
+      const envLayer = Layer.succeed(
+        CompanionEnvironments,
+        CompanionEnvironments.of({
+          resolve: (environmentId) =>
+            Effect.succeed({
+              environmentId,
+              slug: "laptop",
+              readThread: (threadId) =>
+                Deferred.succeed(readEntered, undefined).pipe(
+                  Effect.andThen(Deferred.await(releaseRead)),
+                  Effect.as(
+                    fromPartial<OrchestrationV2ThreadProjection>({
+                      thread: fromPartial({
+                        id: threadId,
+                        title: "Recipient",
+                        archivedAt: null,
+                        deletedAt: null,
+                      }),
+                      runs: [],
+                      runtimeRequests: [],
+                      messages: [],
+                    }),
+                  ),
+                ),
+              watchShell: Stream.empty,
+              sendAgentMessage: (input) =>
+                Effect.sync(() => {
+                  sent.push({
+                    environmentId,
+                    threadId: input.threadId,
+                    message: input.message,
+                    requestId: input.requestId,
+                    access: input.access,
+                  });
+                }),
+            }),
+        }),
+      );
+
+      const scope = yield* Scope.make();
+      const inbox = yield* makeCompanionInbox.pipe(Effect.provide(envLayer), Scope.provide(scope));
+      yield* inbox.ingest(recipient.environmentId, makeShell(recipient.threadId));
+      yield* inbox.enqueue({
+        recipient,
+        source: "follow",
+        sourceId: "env-b|t1",
+        kind: "done",
+        payload: makePayload("RACING", "run-1"),
+        access: "full-access",
+        requestId: "req-1",
+      });
+
+      const tickFiber = yield* Effect.forkChild(inbox.tick);
+      yield* Deferred.await(readEntered);
+
+      // Drain via yield while tick is paused in awaitsUser(readThread).
+      const drained = yield* inbox.yield(recipient, 5);
+      assert.deepStrictEqual(
+        drained.notices.map((notice) => notice.message),
+        ["RACING"],
+      );
+
+      // Resume tick -> it must re-check under lock and send zero wakes.
+      yield* Deferred.succeed(releaseRead, undefined);
+      yield* Fiber.join(tickFiber);
+      assert.equal(sent.length, 0);
+      yield* Scope.close(scope, Exit.void);
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  );
+
+  it.effect(
+    "prunes old delivered rows and drops corrupt payload rows without losing valid ones",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+        const { db } = yield* GatewayDatabase;
+        const repo = yield* CompanionInboxRepository;
+
+        // Insert one corrupt row directly into SQLite alongside one valid notice.
+        yield* db
+          .insert(companionInboxNotices)
+          .values({
+            id: "corrupt-1",
+            recipientEnvironmentId: recipient.environmentId,
+            recipientThreadId: recipient.threadId,
+            source: "follow",
+            sourceId: "env-b|corrupt",
+            sourceLabel: null,
+            kind: "done",
+            dedupeKey: null,
+            coalesceKey: null,
+            payloadJson: "{not-valid-json",
+            access: "full-access",
+            wakeMode: "queue",
+            onSettled: "deliver",
+            deliveryState: "pending",
+            requestId: "req-corrupt",
+            availableAt: DateTime.formatIso(at(0)),
+            createdAt: DateTime.formatIso(at(0)),
+            expiresAt: null,
+            deliveredAt: null,
+          })
+          .run();
+
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "done",
+          payload: makePayload("VALID", "run-1"),
+          access: "full-access",
+          requestId: "req-valid",
+        });
+
+        const drained = yield* inbox.yield(recipient, 5);
+        assert.deepStrictEqual(
+          drained.notices.map((notice) => notice.message),
+          ["VALID"],
+        );
+        // Corrupt row was deleted, valid row is delivered.
+        assert.equal((yield* repo.listUndeliveredHeaders).length, 0);
+
+        // Advance past terminal retention and trigger pruning via tick.
+        yield* TestClock.adjust(Duration.millis(terminalNoticeRetentionMs + 10_000));
+        yield* inbox.tick;
+        const remainingRows = yield* db.select().from(companionInboxNotices).all();
+        assert.equal(remainingRows.length, 0);
       }).pipe(Effect.scoped, Effect.provide(database)),
   );
 });
