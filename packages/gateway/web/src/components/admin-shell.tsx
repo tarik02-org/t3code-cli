@@ -67,6 +67,7 @@ export function AdminShell({
           {(
             [
               { to: "/", label: "Environments" },
+              { to: "/links", label: "Links" },
               { to: "/connections", label: "Connections" },
               { to: "/sessions", label: "Sessions" },
             ] as const

@@ -44,6 +44,12 @@ import {
 } from "../environments/client-sessions.ts";
 import { ADMIN_TOKEN_SWEEP_INTERVAL } from "../environments/constants.ts";
 import { layer as environmentServiceLayer } from "../environments/service.ts";
+import { layer as peerLinkClientLayer } from "../environments/peer-link-client.ts";
+import {
+  EnvironmentPeerLinks,
+  layer as environmentPeerLinksLayer,
+} from "../environments/peer-links.ts";
+import { layer as environmentPeerLinkRepositoryLayer } from "../db/environment-peer-link-repository.ts";
 import {
   layer as mcpUpstreamCredentialsLayer,
   McpUpstreamCredentials,
@@ -145,7 +151,21 @@ const mcpRelayLiveLayer = mcpRelayLayer.pipe(
   Layer.provide(environmentRepositoryLiveLayer),
 );
 
+const environmentPeerLinksLiveLayer = environmentPeerLinksLayer.pipe(
+  Layer.provide(
+    peerLinkClientLayer.pipe(
+      Layer.provide(adminTokenRotationLiveLayer),
+      Layer.provide(NodeHttpClient.layerFetch),
+      Layer.provide(NodeSocket.layerWebSocketConstructor),
+    ),
+  ),
+  Layer.provide(environmentPeerLinkRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(foundationLayer),
+);
+
 const environmentLiveLayer = environmentServiceLayer.pipe(
+  Layer.provide(environmentPeerLinksLiveLayer),
   Layer.provide(environmentClientSessionsLiveLayer),
   Layer.provide(mcpUpstreamCredentialsLiveLayer),
   Layer.provide(adminTokenRotationLiveLayer),
@@ -202,6 +222,8 @@ const bootstrapLayer = Layer.effectDiscard(
     );
     const clientSessions = yield* EnvironmentClientSessions;
     yield* clientSessions.run;
+    const peerLinks = yield* EnvironmentPeerLinks;
+    yield* peerLinks.run;
     const companion = yield* CompanionFollows;
     yield* Effect.forkScoped(companion.run, { startImmediately: true });
     yield* Effect.forkScoped(runCompanionWatcher, { startImmediately: true });
@@ -214,6 +236,7 @@ const bootstrapLayer = Layer.effectDiscard(
   Layer.provide(adminTokenRotationLiveLayer),
   Layer.provide(mcpUpstreamCredentialsLiveLayer),
   Layer.provide(environmentClientSessionsLiveLayer),
+  Layer.provide(environmentPeerLinksLiveLayer),
 );
 
 const gatewayRpcLayer = RpcServer.layerHttp({
@@ -239,6 +262,7 @@ const routesLayer = Layer.mergeAll(
   HttpRouter.provideRequest(configLayer),
   Layer.provideMerge(traefikLiveLayer),
   Layer.provideMerge(environmentLiveLayer),
+  Layer.provideMerge(environmentPeerLinksLiveLayer),
   Layer.provideMerge(authLiveLayer),
   Layer.provideMerge(environmentRepositoryLiveLayer),
   Layer.provideMerge(settingsRepositoryLiveLayer),

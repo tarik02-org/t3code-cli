@@ -167,6 +167,17 @@ const fixtures = [
     const height = yield* dialogHeight;
     yield* captureScreenshot({ fileName: "authorized-clients.png", height });
   }),
+  Effect.gen(function* () {
+    const page = yield* PlaywrightPage;
+    yield* page.setViewportSize({ width: 1440, height: 1000 });
+    yield* page.goto(`${virtualOrigin}/admin/links`, { waitUntil: "domcontentloaded" });
+    yield* page
+      .getByRole("combobox", { name: "Workstation links Build Server", exact: true })
+      .waitFor({ state: "visible" });
+    yield* page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const height = yield* pageHeight;
+    yield* captureScreenshot({ fileName: "environment-links.png", height });
+  }),
 ];
 
 export const captureScreenshots = Effect.fn("screenshots.capture")(function* ({
@@ -249,7 +260,12 @@ export const captureScreenshots = Effect.fn("screenshots.capture")(function* ({
       if (relativeAssetPath === null || relativeAssetPath.length === 0) {
         return route.fulfill({ status: 404, body: "Not Found" });
       }
-      return route.fulfill({ path: path.join(distDirectory, relativeAssetPath) });
+      // Prerendered pages live at `<page>/index.html`.
+      const assetPath =
+        path.extname(relativeAssetPath) === ""
+          ? path.join(relativeAssetPath, "index.html")
+          : relativeAssetPath;
+      return route.fulfill({ path: path.join(distDirectory, assetPath) });
     }),
   );
 

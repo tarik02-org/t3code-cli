@@ -103,6 +103,47 @@ export const environmentClientSessions = sqliteTable("environment_client_session
   syncedAt: text("synced_at").notNull(),
 });
 
+/** A pair the gateway keeps linked: the source environment links the target and reads its threads. */
+export const environmentPeerLinkPairs = sqliteTable(
+  "environment_peer_link_pairs",
+  {
+    sourceEnvironmentId: text("source_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    targetEnvironmentId: text("target_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    access: text("access").$type<McpAccess>().notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sourceEnvironmentId, table.targetEnvironmentId] })],
+);
+
+/**
+ * A link the gateway made, or tried to make, on the source environment. The target is no foreign
+ * key: a link to a removed environment stays recorded until the source unlinks it.
+ */
+export const environmentPeerLinkStates = sqliteTable(
+  "environment_peer_link_states",
+  {
+    sourceEnvironmentId: text("source_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    targetEnvironmentId: text("target_environment_id").notNull(),
+    access: text("access").$type<McpAccess>(),
+    /** The address the target was linked at; a different public URL links it again. */
+    linkedUrl: text("linked_url"),
+    linkedAt: text("linked_at"),
+    expiresAt: text("expires_at"),
+    /** What the source last reported about the link: `reachable`, `unreachable` or `expired`. */
+    peerStatus: text("peer_status").$type<"reachable" | "unreachable" | "expired">(),
+    lastAttemptAt: text("last_attempt_at"),
+    lastFailure: text("last_failure"),
+  },
+  (table) => [primaryKey({ columns: [table.sourceEnvironmentId, table.targetEnvironmentId] })],
+);
+
 /** A thread the companion watches for another: its follower is told when its turn ends. */
 export const companionFollows = sqliteTable(
   "companion_follows",

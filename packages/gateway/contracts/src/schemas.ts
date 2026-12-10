@@ -392,6 +392,43 @@ export const McpUpstreamCredentialStatus = Schema.Struct({
 
 export type McpUpstreamCredentialStatus = typeof McpUpstreamCredentialStatus.Type;
 
+/** How the source environment last reported a link: whether it can use it now. */
+export const EnvironmentPeerLinkPeerStatus = Schema.Literals([
+  "reachable",
+  "unreachable",
+  "expired",
+]);
+
+export type EnvironmentPeerLinkPeerStatus = typeof EnvironmentPeerLinkPeerStatus.Type;
+
+/**
+ * A pair the gateway keeps linked: the source environment links the target, so its agents and
+ * clients read and follow the target's threads at `access`.
+ */
+export const EnvironmentPeerLink = Schema.Struct({
+  sourceEnvironmentId: Schema.String,
+  targetEnvironmentId: Schema.String,
+  access: McpAccess,
+  /** When the gateway last linked the pair; `null` until it has. */
+  linkedAt: Schema.NullOr(Schema.String),
+  expiresAt: Schema.NullOr(Schema.String),
+  peerStatus: Schema.NullOr(EnvironmentPeerLinkPeerStatus),
+  lastAttemptAt: Schema.NullOr(Schema.String),
+  /** Why the last attempt to link, check or unlink the pair failed; `null` once one succeeds. */
+  lastFailure: Schema.NullOr(Schema.String),
+});
+
+export type EnvironmentPeerLink = typeof EnvironmentPeerLink.Type;
+
+export const SetEnvironmentPeerLinkRequest = Schema.Struct({
+  sourceEnvironmentId: Schema.String,
+  targetEnvironmentId: Schema.String,
+  /** `null` stops linking the pair, and the gateway unlinks it. */
+  access: Schema.NullOr(McpAccess),
+});
+
+export type SetEnvironmentPeerLinkRequest = typeof SetEnvironmentPeerLinkRequest.Type;
+
 export class McpFailure extends Schema.TaggedError<McpFailure>()("McpFailure", {
   message: Schema.String,
 }) {}

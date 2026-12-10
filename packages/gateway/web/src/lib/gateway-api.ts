@@ -8,6 +8,7 @@ import type {
   EnvironmentClientSession,
   EnvironmentInput,
   EnvironmentPairingLink,
+  EnvironmentPeerLink,
   EnvironmentRecord,
   GatewayStatus,
   InstallT3CodeWebReleaseRequest,
@@ -19,6 +20,7 @@ import type {
   McpGrant,
   McpUpstreamCredentialStatus,
   RevokeEnvironmentClientResponse,
+  SetEnvironmentPeerLinkRequest,
   T3CodePairingRequest,
   T3CodePairingResponse,
   T3CodeWebRelease,
@@ -183,6 +185,16 @@ export async function listEnvironmentClients(
   environmentId: string,
 ): Promise<ReadonlyArray<EnvironmentClientSession>> {
   return runGatewayRpc((client) => client["gateway.environments.clients.list"]({ environmentId }));
+}
+
+export async function listEnvironmentPeerLinks(): Promise<ReadonlyArray<EnvironmentPeerLink>> {
+  return runGatewayRpc((client) => client["gateway.environments.peerLinks.list"]());
+}
+
+export async function setEnvironmentPeerLink(
+  payload: SetEnvironmentPeerLinkRequest,
+): Promise<ReadonlyArray<EnvironmentPeerLink>> {
+  return runGatewayRpc((client) => client["gateway.environments.peerLinks.set"](payload));
 }
 
 export async function createEnvironmentPairingLink(

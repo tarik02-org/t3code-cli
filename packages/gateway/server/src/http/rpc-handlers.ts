@@ -18,6 +18,7 @@ import {
   EnvironmentInput,
   McpAuthorizationRequest,
   McpFailure,
+  SetEnvironmentPeerLinkRequest,
 } from "@t3code-gateway/contracts/schemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,6 +26,7 @@ import * as Layer from "effect/Layer";
 import { AuthService } from "../auth/service.ts";
 import type { SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
+import { EnvironmentPeerLinks } from "../environments/peer-links.ts";
 import { EnvironmentService } from "../environments/service.ts";
 import { McpGrants } from "../mcp/grants.ts";
 import { McpOAuth, type McpOAuthPageError, mcpOAuthUrls, redirectForError } from "../mcp/oauth.ts";
@@ -68,6 +70,7 @@ export const layer = GatewayRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* AuthService;
     const environments = yield* EnvironmentService;
+    const peerLinks = yield* EnvironmentPeerLinks;
     const traefik = yield* TraefikReconciler;
     const t3codeWeb = yield* T3CodeWebService;
     const mcpGrants = yield* McpGrants;
@@ -199,6 +202,12 @@ export const layer = GatewayRpcs.toLayer(
         environments
           .revokeClient(payload.environmentId, payload.sessionId)
           .pipe(Effect.catchTags(environmentRpcTokenErrors)),
+
+      "gateway.environments.peerLinks.list": () =>
+        peerLinks.list.pipe(Effect.catchTags(environmentRpcDatabaseErrors)),
+
+      "gateway.environments.peerLinks.set": (payload: SetEnvironmentPeerLinkRequest) =>
+        peerLinks.set(payload).pipe(Effect.catchTags(environmentRpcErrors)),
 
       "gateway.traefik.config": () => traefik.getConfig(),
 

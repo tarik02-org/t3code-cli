@@ -278,7 +278,10 @@ export const createPairingCredential = (
   client: HttpClient.HttpClient,
   internalHttpBaseUrl: string,
   adminBearerToken: string,
-  input: { readonly label: string; readonly scopes: ReadonlyArray<string> },
+  input:
+    | { readonly label: string; readonly scopes: ReadonlyArray<string> }
+    // A code another environment links this one with, at that access.
+    | { readonly label: string; readonly access: McpAccess; readonly purpose: "peer-link" },
 ) =>
   Effect.gen(function* () {
     const url = joinBaseUrl(internalHttpBaseUrl, PAIRING_TOKEN_PATH);

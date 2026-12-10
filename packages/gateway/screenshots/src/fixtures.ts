@@ -6,11 +6,13 @@ import {
   GetCurrentUser,
   GetGatewayStatus,
   ListEnvironmentClients,
+  ListEnvironmentPeerLinks,
   ListEnvironments,
 } from "@t3code-gateway/contracts/rpc";
 import type {
   CurrentUser,
   EnvironmentClientSession,
+  EnvironmentPeerLink,
   EnvironmentRecord,
   GatewayStatus,
 } from "@t3code-gateway/contracts/schemas";
@@ -58,6 +60,8 @@ const gatewayStatus = {
   },
 } satisfies GatewayStatus;
 
+const environmentId = (slug: string) => `screenshot-${slug}`;
+
 const browserTokenScopes = [...DEFAULT_BROWSER_TOKEN_SCOPES];
 
 const environmentEntries: ReadonlyArray<readonly [slug: string, label: string]> = [
@@ -71,7 +75,7 @@ const environmentEntries: ReadonlyArray<readonly [slug: string, label: string]> 
 ];
 
 const environments = environmentEntries.map(([slug, label]) => ({
-  environmentId: `screenshot-${slug}`,
+  environmentId: environmentId(slug),
   slug,
   label,
   enabled: true,
@@ -220,11 +224,51 @@ const clients = [
   },
 ] satisfies ReadonlyArray<EnvironmentClientSession>;
 
+const peerLink = (
+  source: string,
+  target: string,
+  access: EnvironmentPeerLink["access"],
+  link: Partial<EnvironmentPeerLink> = {},
+): EnvironmentPeerLink => ({
+  sourceEnvironmentId: environmentId(source),
+  targetEnvironmentId: environmentId(target),
+  access,
+  linkedAt: "2026-07-26T08:00:00.000Z",
+  expiresAt: "2026-08-25T08:00:00.000Z",
+  peerStatus: "reachable",
+  lastAttemptAt: "2026-07-26T08:00:00.000Z",
+  lastFailure: null,
+  ...link,
+});
+
+const peerLinks = [
+  peerLink("workstation", "build-server", "read-only"),
+  peerLink("workstation", "design-lab", "approval-required"),
+  peerLink("workstation", "home-server", "full-access"),
+  peerLink("workstation", "laptop", "approval-required", { peerStatus: "unreachable" }),
+  peerLink("build-server", "workstation", "read-only"),
+  peerLink("design-lab", "workstation", "auto"),
+  peerLink("design-lab", "remote-lab", "auto"),
+  peerLink("laptop", "workstation", "full-access"),
+  peerLink("remote-lab", "design-lab", "read-only", {
+    linkedAt: null,
+    expiresAt: null,
+    peerStatus: null,
+  }),
+  peerLink("ci-runner", "build-server", "read-only", {
+    linkedAt: null,
+    expiresAt: null,
+    peerStatus: null,
+    lastFailure: "Could not reach https://build-server.code.example.com/: timed out after 30 s",
+  }),
+] satisfies ReadonlyArray<EnvironmentPeerLink>;
+
 const ScreenshotRpcs = RpcGroup.make(
   GetCurrentUser,
   GetGatewayStatus,
   ListEnvironments,
   ListEnvironmentClients,
+  ListEnvironmentPeerLinks,
 );
 
 const screenshotRpcHandlers = ScreenshotRpcs.toLayer(
@@ -233,6 +277,7 @@ const screenshotRpcHandlers = ScreenshotRpcs.toLayer(
     "gateway.status": () => Effect.succeed(gatewayStatus),
     "gateway.environments.list": () => Effect.succeed(environments),
     "gateway.environments.clients.list": () => Effect.succeed(clients),
+    "gateway.environments.peerLinks.list": () => Effect.succeed(peerLinks),
   }),
 );
 

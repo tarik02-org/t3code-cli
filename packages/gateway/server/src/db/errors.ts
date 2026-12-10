@@ -16,6 +16,7 @@ const DatabaseOperation = Schema.Literals([
   "mcpCredential",
   "mcpGrant",
   "environmentClientSessions",
+  "environmentPeerLinks",
   "companionFollows",
 ]);
 
@@ -61,6 +62,7 @@ export class DatabaseError extends Schema.TaggedError<DatabaseError>()("Database
       MigratorInitError,
       SqlError.SqlError,
       Schema.instanceOf(PlatformError.PlatformError),
+      Schema.instanceOf(PlatformError.BadArgument),
       Schema.instanceOf(Schema.SchemaError),
     ]),
   ),

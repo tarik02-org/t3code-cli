@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ConnectionsRouteImport } from './routes/connections'
+import { Route as LinksRouteImport } from './routes/links'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SessionsRouteImport } from './routes/sessions'
 
@@ -30,6 +31,11 @@ const ConnectionsRoute = ConnectionsRouteImport.update({
   path: '/connections',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LinksRoute = LinksRouteImport.update({
+  id: '/links',
+  path: '/links',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
   '/connections': typeof ConnectionsRoute
+  '/links': typeof LinksRoute
   '/login': typeof LoginRoute
   '/sessions': typeof SessionsRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
   '/connections': typeof ConnectionsRoute
+  '/links': typeof LinksRoute
   '/login': typeof LoginRoute
   '/sessions': typeof SessionsRoute
 }
@@ -60,21 +68,31 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/connect': typeof ConnectRoute
   '/connections': typeof ConnectionsRoute
+  '/links': typeof LinksRoute
   '/login': typeof LoginRoute
   '/sessions': typeof SessionsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/connect' | '/connections' | '/login' | '/sessions'
+  fullPaths:
+    '/' | '/connect' | '/connections' | '/links' | '/login' | '/sessions'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/connect' | '/connections' | '/login' | '/sessions'
-  id: '__root__' | '/' | '/connect' | '/connections' | '/login' | '/sessions'
+  to: '/' | '/connect' | '/connections' | '/links' | '/login' | '/sessions'
+  id:
+    | '__root__'
+    | '/'
+    | '/connect'
+    | '/connections'
+    | '/links'
+    | '/login'
+    | '/sessions'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConnectRoute: typeof ConnectRoute
   ConnectionsRoute: typeof ConnectionsRoute
+  LinksRoute: typeof LinksRoute
   LoginRoute: typeof LoginRoute
   SessionsRoute: typeof SessionsRoute
 }
@@ -102,6 +120,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/links': {
+      id: '/links'
+      path: '/links'
+      fullPath: '/links'
+      preLoaderRoute: typeof LinksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -123,6 +148,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConnectRoute: ConnectRoute,
   ConnectionsRoute: ConnectionsRoute,
+  LinksRoute: LinksRoute,
   LoginRoute: LoginRoute,
   SessionsRoute: SessionsRoute,
 }
