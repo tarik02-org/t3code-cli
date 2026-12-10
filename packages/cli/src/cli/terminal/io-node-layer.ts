@@ -36,14 +36,12 @@ export const NodeTerminalIoLive = Layer.succeed(
         const resize = yield* Queue.unbounded<TerminalWindowSize>();
 
         const onResize = () => {
-          Effect.runFork(Queue.offer(resize, readWindowSize(tty)).pipe(Effect.ignore));
+          Effect.runFork(Queue.offer(resize, readWindowSize(tty)));
         };
 
         const onData = (chunk: Buffer | string) => {
           Effect.runFork(
-            Queue.offer(input, typeof chunk === "string" ? Buffer.from(chunk) : chunk).pipe(
-              Effect.ignore,
-            ),
+            Queue.offer(input, typeof chunk === "string" ? Buffer.from(chunk) : chunk),
           );
         };
 

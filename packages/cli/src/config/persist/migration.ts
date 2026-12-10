@@ -22,6 +22,7 @@ export const readEncryptedConfigFromValue = Effect.fn("readEncryptedConfigFromVa
   value: unknown,
 ) {
   return yield* Effect.gen(function* () {
+    // Not a v2 file: it is read as v1, and that decode's error is the one reported.
     const v2 = yield* Schema.decodeUnknownEffect(StoredConfigV2FileSchema)(value).pipe(
       Effect.option,
     );

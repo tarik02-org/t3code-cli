@@ -11,6 +11,7 @@ import { resolveThreadId } from "../scope/index.ts";
 import { loadT3CliEnv } from "../../config/env/env.ts";
 import { T3Application } from "../../application/service.ts";
 import { T3Output } from "../output/service.ts";
+import { writeWarning } from "../output/warning.ts";
 import { CliPath } from "../../cli-path/service.ts";
 
 export const callbackThreadCommand = Command.make(
@@ -71,7 +72,12 @@ export const callbackThreadCommand = Command.make(
         });
 
         const handle = yield* spawner.spawn(proc);
-        yield* handle.unref.pipe(Effect.ignore);
+        // Without it this command waits for the detached child to exit, but the child still runs.
+        yield* handle.unref.pipe(
+          Effect.catchTag("PlatformError", (error) =>
+            writeWarning(output, `failed to detach from process ${handle.pid}: ${error.message}`),
+          ),
+        );
 
         yield* output.printInfo(
           `background callback scheduled: ${fromThreadId} -> ${targetThreadId} (pid: ${handle.pid})`,

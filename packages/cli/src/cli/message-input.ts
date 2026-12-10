@@ -5,6 +5,10 @@ import { ProviderUserInputAnswers } from "@tarik02/t3code-client/contracts";
 import { MessageInputError } from "./error.ts";
 import type { InputError } from "./input/error.ts";
 
+const decodeProviderUserInputAnswersJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ProviderUserInputAnswers),
+);
+
 export function readInitialMessage(input: {
   readonly message: string | undefined;
   readonly fromStdin: boolean;
@@ -46,10 +50,9 @@ export function readJsonAnswers(input: {
 }
 
 function parseJsonAnswers(text: string) {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return Effect.succeed(Schema.decodeUnknownSync(ProviderUserInputAnswers)(parsed));
-  } catch {
-    return Effect.fail(new MessageInputError({ message: "invalid JSON in answers" }));
-  }
+  return decodeProviderUserInputAnswersJson(text).pipe(
+    Effect.catchTag("SchemaError", (cause) =>
+      Effect.fail(new MessageInputError({ message: "invalid JSON in answers", cause })),
+    ),
+  );
 }
