@@ -437,13 +437,13 @@ export const make = Effect.gen(function* () {
                     "RpcClientError",
                   ],
                   (error) =>
-                  Effect.logWarning("Could not unlink environments").pipe(
-                    Effect.annotateLogs({
-                      sourceEnvironmentId,
-                      targetEnvironmentId: state.targetEnvironmentId,
-                      reason: error.message,
-                    }),
-                  ),
+                    Effect.logWarning("Could not unlink environments").pipe(
+                      Effect.annotateLogs({
+                        sourceEnvironmentId,
+                        targetEnvironmentId: state.targetEnvironmentId,
+                        reason: error.message,
+                      }),
+                    ),
                 ),
               ),
             { discard: true },
@@ -458,7 +458,7 @@ export const make = Effect.gen(function* () {
         // it is removed anyway, so the worst left behind is a stale link on that environment.
         Effect.catch((error) =>
           Effect.logWarning("Could not unlink a removed environment's links").pipe(
-            Effect.annotateLogs({ sourceEnvironmentId, error: error._tag, reason: error.message }),
+            Effect.annotateLogs({ sourceEnvironmentId, reason: error.message }),
           ),
         ),
       );
