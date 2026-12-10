@@ -5,13 +5,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
-import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   EnvironmentRegistry,
+  type EnvironmentNotRegisteredError,
   type EnvironmentSupervisor,
   type SupervisorConnectionState,
 } from "@tarik02/t3code-client/connection";
@@ -42,13 +41,31 @@ export interface PeerLinkRequest {
   readonly expectedLabel: string;
 }
 
+/** Why starting T3 Code's client runtime for a source, or signing in to the source, failed. */
+export type PeerLinkConnectError =
+  | Layer.Error<ReturnType<typeof makeHostLayer>>
+  | Effect.Error<ReturnType<typeof NodeHost.registerBearerEnvironment>>
+  | EnvironmentNotRegisteredError;
+
+/** Why a peer link request to a connected source failed, as the source or the runtime said. */
+export type PeerLinkCallError =
+  | Effect.Error<ReturnType<typeof requestGuarded<typeof WS_METHODS.peerLinksList>>>
+  | Effect.Error<ReturnType<typeof requestGuarded<typeof WS_METHODS.peerLinksLink>>>
+  | Effect.Error<ReturnType<typeof requestGuarded<typeof WS_METHODS.peerLinksUnlink>>>
+  | EnvironmentNotRegisteredError;
+
 /** One connection to the environment that holds links, signed in with the gateway's admin token. */
 export interface PeerLinkSession {
-  readonly list: Effect.Effect<ReadonlyArray<PeerLinkListing>, EnvironmentFailure>;
+  readonly list: Effect.Effect<
+    ReadonlyArray<PeerLinkListing>,
+    EnvironmentFailure | PeerLinkCallError
+  >;
   readonly link: (
     request: PeerLinkRequest,
-  ) => Effect.Effect<{ readonly expiresAt: string }, EnvironmentFailure>;
-  readonly unlink: (environmentId: string) => Effect.Effect<void, EnvironmentFailure>;
+  ) => Effect.Effect<{ readonly expiresAt: string }, EnvironmentFailure | PeerLinkCallError>;
+  readonly unlink: (
+    environmentId: string,
+  ) => Effect.Effect<void, EnvironmentFailure | PeerLinkCallError>;
 }
 
 /** Where the gateway's peer link upkeep talks to T3 Code environments. */
@@ -58,7 +75,11 @@ export class PeerLinkClient extends Context.Service<
     /** Connects to `source` for the lifetime of the calling scope. */
     readonly connect: (
       source: EnvironmentRow,
-    ) => Effect.Effect<PeerLinkSession, EnvironmentFailure | DatabaseError, Scope.Scope>;
+    ) => Effect.Effect<
+      PeerLinkSession,
+      EnvironmentFailure | DatabaseError | PeerLinkConnectError,
+      Scope.Scope
+    >;
     /** A one-time code another environment links `target` with, at `access`. */
     readonly createLinkPairingCode: (
       target: EnvironmentRow,
@@ -66,18 +87,6 @@ export class PeerLinkClient extends Context.Service<
     ) => Effect.Effect<string, EnvironmentFailure | DatabaseError>;
   }
 >()("@t3code-gateway/server/environments/peer-link-client/PeerLinkClient") {}
-
-const errorMessage = (error: unknown) =>
-  Predicate.hasProperty(error, "message") &&
-  Predicate.isString(error.message) &&
-  error.message.length > 0
-    ? error.message
-    : String(error);
-
-const isEnvironmentFailure = Schema.is(EnvironmentFailure);
-
-const toFailure = (error: unknown) =>
-  isEnvironmentFailure(error) ? error : new EnvironmentFailure({ message: errorMessage(error) });
 
 const makeHostLayer = () =>
   NodeHost.layer({
@@ -112,11 +121,11 @@ export const make = Effect.gen(function* () {
       if (token.length === 0) {
         return yield* new EnvironmentFailure({ message: "Admin bearer token is required" });
       }
-      const context = yield* Layer.build(makeHostLayer()).pipe(Effect.mapError(toFailure));
+      const context = yield* Layer.build(makeHostLayer());
       const environmentId = yield* NodeHost.registerBearerEnvironment({
         httpBaseUrl: source.endpoint,
         token,
-      }).pipe(Effect.provideContext(context), Effect.mapError(toFailure));
+      }).pipe(Effect.provideContext(context));
       if (environmentId !== source.environmentId) {
         return yield* new EnvironmentFailure({
           message: `The environment's endpoint answers as ${environmentId}`,
@@ -127,7 +136,6 @@ export const make = Effect.gen(function* () {
       const state = yield* registry.stateChanges(environmentId).pipe(
         Stream.filter((state) => state.phase === "connected" || unreachable(state)),
         Stream.runHead,
-        Effect.mapError(toFailure),
       );
       if (Option.isNone(state) || state.value.phase !== "connected") {
         return yield* unreachableFailure(state);
@@ -135,7 +143,6 @@ export const make = Effect.gen(function* () {
       const failWhenUnreachable = registry.stateChanges(environmentId).pipe(
         Stream.filter(unreachable),
         Stream.runHead,
-        Effect.mapError(toFailure),
         Effect.flatMap((state) => Effect.fail(unreachableFailure(state))),
       );
 
@@ -148,7 +155,7 @@ export const make = Effect.gen(function* () {
               environmentId,
               effect.pipe(Effect.provideService(RpcPermissionGuard, allowEveryRequest)),
             )
-            .pipe(Effect.provideContext(context), Effect.mapError(toFailure)),
+            .pipe(Effect.provideContext(context)),
           failWhenUnreachable,
         );
 

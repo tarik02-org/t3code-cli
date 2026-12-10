@@ -68,6 +68,7 @@ const originOf = (url: string) => {
   try {
     return new URL(url).origin;
   } catch {
+    // An address that does not parse only ever matches itself.
     return url;
   }
 };
@@ -425,7 +426,17 @@ export const make = Effect.gen(function* () {
             states,
             (state) =>
               session.unlink(state.targetEnvironmentId).pipe(
-                Effect.catchTag("EnvironmentFailure", (error) =>
+                // One link the source refuses to drop does not keep the others.
+                Effect.catchTag(
+                  [
+                    "EnvironmentFailure",
+                    "EnvironmentNotRegisteredError",
+                    "EnvironmentAuthorizationError",
+                    "EnvironmentRpcUnavailableError",
+                    "PeerLinkError",
+                    "RpcClientError",
+                  ],
+                  (error) =>
                   Effect.logWarning("Could not unlink environments").pipe(
                     Effect.annotateLogs({
                       sourceEnvironmentId,
@@ -443,9 +454,11 @@ export const make = Effect.gen(function* () {
         // The wait for a reconciliation to let go of the lock counts too: removing an environment
         // must not stall behind unrelated environments that are slow to answer.
         Effect.timeout(PEER_LINKS_FORGET_TIMEOUT),
+        // Removal goes ahead whatever failed here: the gateway cannot reach the environment once
+        // it is removed anyway, so the worst left behind is a stale link on that environment.
         Effect.catch((error) =>
           Effect.logWarning("Could not unlink a removed environment's links").pipe(
-            Effect.annotateLogs({ sourceEnvironmentId, reason: error.message }),
+            Effect.annotateLogs({ sourceEnvironmentId, error: error._tag, reason: error.message }),
           ),
         ),
       );
