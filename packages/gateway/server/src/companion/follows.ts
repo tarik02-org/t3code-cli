@@ -303,24 +303,36 @@ export const make = Effect.gen(function* () {
           targetRetryAt.delete(key);
           return;
         }
-        // Re-read current follow access in case the caller re-followed at a newer access level.
-        const currentFollow = follows.get(key) ?? item.follow;
         const dedupeKey = followNoticeDedupeKey(item.follow.target, item.notice);
-        yield* inbox.enqueue({
-          recipient: item.follow.follower,
-          source: "follow",
-          sourceId: threadRefKey(item.follow.target),
-          kind: payload.kind,
-          dedupeKey,
-          coalesceKey: followCoalesceKey(item.follow.target),
-          payload,
-          access: currentFollow.access,
-          wakeMode: "queue",
-          onSettled: "deliver",
-          requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
-          availableAtMs: nowMs + batchWindowMs,
-          expiresAtMs: null,
-        });
+        // Under the lock, so an unfollow that ran while rendering can't be undone by this enqueue;
+        // the follow's current access also covers a re-follow at another level.
+        const enqueued = yield* locked(
+          Effect.gen(function* () {
+            const currentFollow = follows.get(key);
+            if (currentFollow === undefined) {
+              return false;
+            }
+            yield* inbox.enqueue({
+              recipient: item.follow.follower,
+              source: "follow",
+              sourceId: threadRefKey(item.follow.target),
+              kind: payload.kind,
+              dedupeKey,
+              coalesceKey: followCoalesceKey(item.follow.target),
+              payload,
+              access: currentFollow.access,
+              wakeMode: "queue",
+              onSettled: "deliver",
+              requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
+              availableAtMs: nowMs + batchWindowMs,
+              expiresAtMs: null,
+            });
+            return true;
+          }),
+        );
+        if (!enqueued) {
+          return;
+        }
         if (payload.kind === "asks") {
           queuedAskKey.set(key, dedupeKey);
         } else {
