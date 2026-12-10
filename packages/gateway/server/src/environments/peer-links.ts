@@ -16,11 +16,11 @@ import * as Semaphore from "effect/Semaphore";
 
 import { GatewayRuntimeConfig } from "../config.ts";
 import {
-  EnvironmentPeerLinkRepository,
+  EnvironmentPeerLinkStore,
   type EnvironmentPeerLinkPairRow,
   type EnvironmentPeerLinkStateRow,
-} from "../db/environment-peer-link-repository.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+} from "../db/environment-peer-link-store.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import {
   PEER_LINKS_CALL_TIMEOUT,
@@ -165,8 +165,8 @@ const withinCallTimeout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 export const make = Effect.gen(function* () {
-  const repository = yield* EnvironmentPeerLinkRepository;
-  const environments = yield* EnvironmentRepository;
+  const repository = yield* EnvironmentPeerLinkStore;
+  const environments = yield* EnvironmentStore;
   const client = yield* PeerLinkClient;
   const config = yield* GatewayRuntimeConfig;
   const lock = yield* Semaphore.make(1);

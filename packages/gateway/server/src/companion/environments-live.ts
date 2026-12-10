@@ -23,8 +23,8 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import type { InboxWakeMode } from "../db/schema.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
+import type { InboxWakeMode } from "./schema.ts";
 import { AdminTokenRotation } from "../environments/admin-token-rotation.ts";
 import { McpUpstreamClients } from "../mcp/upstream-clients.ts";
 import { type CompanionEnvironment, CompanionEnvironments } from "./environments.ts";
@@ -122,7 +122,7 @@ const failWhenUnreachable = (connected: Connected) =>
   );
 
 export const make = Effect.gen(function* () {
-  const repository = yield* EnvironmentRepository;
+  const repository = yield* EnvironmentStore;
   const adminTokens = yield* AdminTokenRotation;
   const upstreams = yield* McpUpstreamClients;
   const parentScope = yield* Effect.scope;

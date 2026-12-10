@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import { hashSessionToken } from "../auth/session.ts";
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
-import { McpGrantRepository, type McpGrantRow } from "../db/mcp-grant-repository.ts";
+import { McpGrantStore, type McpGrantRow } from "../db/mcp-grant-store.ts";
 import { createBearerToken, McpGrants } from "./grants.ts";
 
 const CLIENT_ID_PREFIX = "gwc_";
@@ -284,7 +284,7 @@ export class McpOAuth extends Context.Service<
 export const make = Effect.gen(function* () {
   const secrets = yield* SecretEncryption;
   const grants = yield* McpGrants;
-  const grantRepository = yield* McpGrantRepository;
+  const grantRepository = yield* McpGrantStore;
   const random = yield* SecureRandom.SecureRandom;
   const digests = yield* Digest.Digest;
   const pendingCodes = new Map<string, PendingCode>();

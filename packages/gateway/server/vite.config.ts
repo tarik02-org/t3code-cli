@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   pack: {
     entry: ["src/main.ts"],
-    // `src/db/database.ts` finds `drizzle/` relative to the bundle, two levels up.
+    // `packaging/container/s6/gateway/run` launches `packages/server/dist/src/main.js`.
     outDir: "dist/src",
     platform: "node",
     target: "node26",

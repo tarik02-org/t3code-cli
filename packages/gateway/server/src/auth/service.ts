@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { GatewayCrypto, type GatewayCryptoError } from "../crypto/gateway-crypto.ts";
-import { AuthRepository } from "../db/auth-repository.ts";
+import { AuthStore } from "../db/auth-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import { DEFAULT_ADMIN_USERNAME, SESSION_TTL_MS } from "./constants.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
@@ -52,7 +52,7 @@ const toAuthenticatedUser = (row: { id: string; username: string }): Authenticat
 });
 
 const makeAuthService = Effect.gen(function* () {
-  const authRepository = yield* AuthRepository;
+  const authRepository = yield* AuthStore;
   const random = yield* SecureRandom.SecureRandom;
   const digests = yield* Digest.Digest;
   const gatewayCrypto = yield* GatewayCrypto;

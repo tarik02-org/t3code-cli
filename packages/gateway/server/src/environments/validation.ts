@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 
 import type { GatewayConfig } from "../config.ts";
-import { EnvironmentRepository } from "../db/environment-repository.ts";
+import { EnvironmentStore } from "../db/environment-store.ts";
 import { DatabaseError } from "../db/errors.ts";
 import { ADMIN_TOKEN_SCOPES, DEFAULT_ENVIRONMENT_BROWSER_TOKEN_SCOPES } from "./constants.ts";
 import { isDnsSafeSlug } from "./slug.ts";
@@ -32,7 +32,7 @@ export interface ValidatedEnvironmentInput {
 }
 
 export interface EnvironmentValidationContext {
-  readonly environmentRepository: EnvironmentRepository["Service"];
+  readonly environmentRepository: EnvironmentStore["Service"];
   readonly config: GatewayConfig;
   readonly client: HttpClient.HttpClient;
 }

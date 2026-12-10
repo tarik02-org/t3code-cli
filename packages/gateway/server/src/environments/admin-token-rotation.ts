@@ -10,7 +10,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import {
   ADMIN_TOKEN_ROTATION_WINDOW_MS,
@@ -127,7 +127,7 @@ export class AdminTokenRotation extends Context.Service<
 >()("@t3code-gateway/server/environments/admin-token-rotation/AdminTokenRotation") {}
 
 export const makeAdminTokenRotation = Effect.fn("makeAdminTokenRotation")(function* () {
-  const environmentRepository = yield* EnvironmentRepository;
+  const environmentRepository = yield* EnvironmentStore;
   const secrets = yield* SecretEncryption;
   const client = yield* HttpClient.HttpClient;
   const locks = new Map<string, Semaphore.Semaphore>();

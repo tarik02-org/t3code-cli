@@ -1,80 +1,70 @@
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
-import * as SQLiteNodeDrizzle from "drizzle-orm/effect-sqlite-node";
-import { migrate } from "drizzle-orm/effect-sqlite-node/migrator";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Reactivity from "effect/reactivity/Reactivity";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Str from "effect/String";
 
 import { GatewayRuntimeConfig } from "../config.ts";
-import { DatabaseError, migrationError, openError, reasonFromPlatformError } from "./errors.ts";
+import { DatabaseError, openErrors, reasonFromPlatformError } from "./errors.ts";
+import { GatewayMigratorLive } from "./migrator.ts";
 
-const migrationsFolder = new URL("../../drizzle", import.meta.url);
-
-export interface GatewayDatabaseClient extends Effect.Success<
-  ReturnType<typeof SQLiteNodeDrizzle.makeWithDefaults>
-> {}
-
-const ensureDatabaseDirectoryForPath = (databasePath: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const databaseDirectory = path.dirname(databasePath);
-
-    yield* fs.makeDirectory(databaseDirectory, { recursive: true }).pipe(
-      Effect.catchTags({
-        PlatformError: (error) =>
-          Effect.fail(
-            new DatabaseError({
-              operation: "ensureDirectory",
-              reason: reasonFromPlatformError(error),
-              path: databaseDirectory,
-              cause: error,
-            }),
-          ),
-      }),
-    );
-  });
-
-export class GatewayDatabase extends Context.Service<
-  GatewayDatabase,
-  {
-    readonly db: GatewayDatabaseClient;
-    readonly runMigrations: Effect.Effect<void, DatabaseError>;
+const ensureDatabaseDirectoryForPath = Effect.fn("database.ensureDirectory")(function* (
+  databasePath: string,
+) {
+  if (databasePath === ":memory:") {
+    return;
   }
->()("@t3code-gateway/server/db/database/GatewayDatabase") {}
-
-export const make = Effect.gen(function* () {
-  const config = yield* GatewayRuntimeConfig;
-  yield* ensureDatabaseDirectoryForPath(config.databasePath);
-
-  const client = yield* SqliteClient.make({ filename: config.databasePath }).pipe(
-    Effect.provide(Reactivity.layer),
-    Effect.catchTags(openError(config.databasePath)),
-  );
-  const db = yield* SQLiteNodeDrizzle.makeWithDefaults().pipe(
-    Effect.provideService(SqliteClient.SqliteClient, client),
-  );
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  // A URL's pathname keeps the drive letter's leading slash on Windows.
-  const migrationsPath = yield* path.fromFileUrl(migrationsFolder).pipe(
+  const databaseDirectory = path.dirname(databasePath);
+
+  yield* fs.makeDirectory(databaseDirectory, { recursive: true }).pipe(
     Effect.catchTags({
-      BadArgument: (error) =>
+      PlatformError: (error) =>
         Effect.fail(
-          new DatabaseError({ operation: "migrate", reason: "badArgument", cause: error }),
+          new DatabaseError({
+            operation: "ensureDirectory",
+            reason: reasonFromPlatformError(error),
+            path: databaseDirectory,
+            cause: error,
+          }),
         ),
     }),
   );
-
-  return GatewayDatabase.of({
-    db,
-    runMigrations: migrate(db, { migrationsFolder: migrationsPath }).pipe(
-      Effect.asVoid,
-      Effect.catchTags(migrationError),
-    ),
-  });
 });
 
-export const layer = Layer.effect(GatewayDatabase, make);
+export const makeGatewaySqlClient = Effect.fn("makeGatewaySqlClient")(function* () {
+  const config = yield* GatewayRuntimeConfig;
+  yield* ensureDatabaseDirectoryForPath(config.databasePath);
+
+  // `SqliteClient.make` enables WAL mode and configures busy_timeout by default.
+  const client = yield* SqliteClient.make({
+    filename: config.databasePath,
+    busyTimeout: Duration.seconds(5),
+    transformQueryNames: Str.camelToSnake,
+    transformResultNames: Str.snakeToCamel,
+  }).pipe(Effect.catchTags(openErrors(config.databasePath)));
+
+  yield* client`PRAGMA foreign_keys = ON`.withoutTransform.pipe(
+    Effect.asVoid,
+    Effect.catchTags(openErrors(config.databasePath)),
+  );
+
+  return client;
+});
+
+export const GatewaySqlClientLive = Layer.effectContext(
+  Effect.map(makeGatewaySqlClient(), (client) =>
+    Context.make(SqliteClient.SqliteClient, client).pipe(Context.add(SqlClient.SqlClient, client)),
+  ),
+).pipe(Layer.provide(Reactivity.layer));
+
+// Migrations run while building this layer so no store can read tables before they exist.
+export const GatewayDatabaseLive = GatewayMigratorLive.pipe(
+  Layer.provideMerge(GatewaySqlClientLive),
+);

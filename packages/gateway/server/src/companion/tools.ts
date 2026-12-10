@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { EnvironmentRow } from "../db/environment-repository.ts";
+import type { EnvironmentRow } from "../db/environment-store.ts";
 import type { McpCaller } from "../mcp/grants.ts";
 import { CompanionInvalidRequestError } from "./error.ts";
 import type { ThreadRef } from "./follow.ts";

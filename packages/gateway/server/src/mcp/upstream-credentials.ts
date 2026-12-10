@@ -11,12 +11,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
-import { EnvironmentRepository } from "../db/environment-repository.ts";
+import { EnvironmentStore } from "../db/environment-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import {
-  McpUpstreamCredentialRepository,
+  McpUpstreamCredentialStore,
   type McpUpstreamCredentialRow,
-} from "../db/mcp-upstream-credential-repository.ts";
+} from "../db/mcp-upstream-credential-store.ts";
 import { AdminTokenRotation } from "../environments/admin-token-rotation.ts";
 import {
   ADMIN_TOKEN_SWEEP_CONCURRENCY,
@@ -70,8 +70,8 @@ export class McpUpstreamCredentials extends Context.Service<
 >()("@t3code-gateway/server/mcp/upstream-credentials/McpUpstreamCredentials") {}
 
 export const make = Effect.gen(function* () {
-  const environmentRepository = yield* EnvironmentRepository;
-  const credentialRepository = yield* McpUpstreamCredentialRepository;
+  const environmentRepository = yield* EnvironmentStore;
+  const credentialRepository = yield* McpUpstreamCredentialStore;
   const adminTokens = yield* AdminTokenRotation;
   const secrets = yield* SecretEncryption;
   const client = yield* HttpClient.HttpClient;

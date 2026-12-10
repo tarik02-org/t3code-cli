@@ -19,7 +19,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import { GatewayRuntimeConfig } from "../config.ts";
-import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
+import { EnvironmentStore, type EnvironmentRow } from "../db/environment-store.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import { McpUpstreamCredentials } from "../mcp/upstream-credentials.ts";
 import { AdminTokenRotation, adminTokenStatus } from "./admin-token-rotation.ts";
@@ -127,7 +127,7 @@ const buildPairingUrl = (publicHttpBaseUrl: string, credential: string) => {
 };
 
 export const make = Effect.gen(function* () {
-  const environmentRepository = yield* EnvironmentRepository;
+  const environmentRepository = yield* EnvironmentStore;
   const secrets = yield* SecretEncryption;
   const adminTokens = yield* AdminTokenRotation;
   const mcpCredentials = yield* McpUpstreamCredentials;

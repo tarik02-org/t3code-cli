@@ -17,12 +17,17 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { AuthService } from "../auth/service.ts";
 import { layer as secretEncryptionLayer } from "../crypto/secret-encryption.ts";
 import { configLayer, GatewayRuntimeConfig } from "../config.ts";
-import { GatewayDatabase, layer as gatewayDatabaseLayer } from "../db/database.ts";
-import { layer as authRepositoryLayer } from "../db/auth-repository.ts";
-import { layer as environmentRepositoryLayer } from "../db/environment-repository.ts";
-import { layer as environmentClientSessionRepositoryLayer } from "../db/environment-client-session-repository.ts";
-import { layer as mcpUpstreamCredentialRepositoryLayer } from "../db/mcp-upstream-credential-repository.ts";
-import { layer as mcpGrantRepositoryLayer } from "../db/mcp-grant-repository.ts";
+import { AuthStoreLive } from "../db/auth-store.ts";
+import { CompanionFollowStoreLive } from "../db/companion-follow-store.ts";
+import { CompanionInboxStoreLive } from "../db/companion-inbox-store.ts";
+import { CompanionWebhookStoreLive } from "../db/companion-webhook-store.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
+import { EnvironmentClientSessionStoreLive } from "../db/environment-client-session-store.ts";
+import { EnvironmentPeerLinkStoreLive } from "../db/environment-peer-link-store.ts";
+import { EnvironmentStoreLive } from "../db/environment-store.ts";
+import { McpGrantStoreLive } from "../db/mcp-grant-store.ts";
+import { McpUpstreamCredentialStoreLive } from "../db/mcp-upstream-credential-store.ts";
+import { SettingsStoreLive } from "../db/settings-store.ts";
 import { layer as mcpGrantsLayer } from "../mcp/grants.ts";
 import { layer as mcpRelayLayer } from "../mcp/relay.ts";
 import { layer as mcpUpstreamClientsLayer } from "../mcp/upstream-clients.ts";
@@ -31,14 +36,10 @@ import { CompanionFollows, layer as companionFollowsLayer } from "../companion/f
 import { CompanionInbox, layer as companionInboxLayer } from "../companion/inbox.ts";
 import { runCompanionWatcher } from "../companion/watcher.ts";
 import { layer as companionWebhooksLayer } from "../companion/webhooks.ts";
-import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
-import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
-import { layer as companionWebhookRepositoryLayer } from "../db/companion-webhook-repository.ts";
 import { layer as mcpOAuthLayer } from "../mcp/oauth.ts";
 import { layer as mcpOAuthRoutesLayer } from "./mcp-oauth-routes.ts";
 import { layer as mcpRoutesLayer } from "./mcp-routes.ts";
 import { layer as webhookRoutesLayer } from "./webhook-routes.ts";
-import { SettingsRepositoryLive } from "../db/settings-repository.ts";
 import {
   AdminTokenRotation,
   AdminTokenRotationLive,
@@ -54,7 +55,6 @@ import {
   EnvironmentPeerLinks,
   layer as environmentPeerLinksLayer,
 } from "../environments/peer-links.ts";
-import { layer as environmentPeerLinkRepositoryLayer } from "../db/environment-peer-link-repository.ts";
 import {
   layer as mcpUpstreamCredentialsLayer,
   McpUpstreamCredentials,
@@ -79,25 +79,18 @@ const foundationLayer = Layer.mergeAll(
 );
 
 // Services read their tables while their layers are built, so the schema is migrated first.
-const databaseLiveLayer = Layer.effect(
-  GatewayDatabase,
-  Effect.gen(function* () {
-    const database = yield* GatewayDatabase;
-    yield* database.runMigrations;
-    return database;
-  }),
-).pipe(Layer.provide(gatewayDatabaseLayer), Layer.provide(foundationLayer));
+const databaseLiveLayer = GatewayDatabaseLive.pipe(Layer.provide(foundationLayer));
 
-const authRepositoryLiveLayer = authRepositoryLayer.pipe(Layer.provide(databaseLiveLayer));
+const authStoreLiveLayer = AuthStoreLive.pipe(Layer.provide(databaseLiveLayer));
 
-const environmentRepositoryLiveLayer = environmentRepositoryLayer.pipe(
-  Layer.provide(databaseLiveLayer),
-);
+const environmentStoreLiveLayer = EnvironmentStoreLive.pipe(Layer.provide(databaseLiveLayer));
 
-const settingsRepositoryLiveLayer = SettingsRepositoryLive.pipe(Layer.provide(databaseLiveLayer));
+const settingsStoreLiveLayer = SettingsStoreLive.pipe(Layer.provide(databaseLiveLayer));
+
+const mcpGrantStoreLiveLayer = McpGrantStoreLive.pipe(Layer.provide(databaseLiveLayer));
 
 const authLiveLayer = authLayer.pipe(
-  Layer.provide(authRepositoryLiveLayer),
+  Layer.provide(authStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
@@ -106,36 +99,36 @@ const secretLiveLayer = secretEncryptionLayer.pipe(Layer.provide(foundationLayer
 const adminTokenRotationLiveLayer = AdminTokenRotationLive.pipe(
   Layer.provide(secretLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
 const environmentClientSessionsLiveLayer = environmentClientSessionsLayer.pipe(
   Layer.provide(adminTokenRotationLiveLayer),
-  Layer.provide(environmentClientSessionRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(EnvironmentClientSessionStoreLive.pipe(Layer.provide(databaseLiveLayer))),
   Layer.provide(NodeHttpClient.layerFetch),
   Layer.provide(NodeSocket.layerWebSocketConstructor),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
 );
 
 const mcpUpstreamCredentialsLiveLayer = mcpUpstreamCredentialsLayer.pipe(
   Layer.provide(adminTokenRotationLiveLayer),
-  Layer.provide(mcpUpstreamCredentialRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(McpUpstreamCredentialStoreLive.pipe(Layer.provide(databaseLiveLayer))),
   Layer.provide(secretLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
 const mcpGrantsLiveLayer = mcpGrantsLayer.pipe(
-  Layer.provide(mcpGrantRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(mcpGrantStoreLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
 const mcpOAuthLiveLayer = mcpOAuthLayer.pipe(
   Layer.provide(mcpGrantsLiveLayer),
-  Layer.provide(mcpGrantRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(mcpGrantStoreLiveLayer),
   Layer.provide(secretLiveLayer),
   Layer.provide(foundationLayer),
 );
@@ -149,25 +142,25 @@ const companionEnvironmentsLiveLayer = companionEnvironmentsLayer.pipe(
   Layer.provide(adminTokenRotationLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
   Layer.provide(NodeSocket.layerWebSocketConstructor),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
 );
 
 const companionInboxLiveLayer = companionInboxLayer.pipe(
   Layer.provide(companionEnvironmentsLiveLayer),
-  Layer.provide(companionInboxRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(CompanionInboxStoreLive.pipe(Layer.provide(databaseLiveLayer))),
   Layer.provide(foundationLayer),
 );
 
 const companionFollowsLiveLayer = companionFollowsLayer.pipe(
   Layer.provide(companionInboxLiveLayer),
   Layer.provide(companionEnvironmentsLiveLayer),
-  Layer.provide(companionFollowRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(CompanionFollowStoreLive.pipe(Layer.provide(databaseLiveLayer))),
 );
 
 const companionWebhooksLiveLayer = companionWebhooksLayer.pipe(
   Layer.provide(companionEnvironmentsLiveLayer),
   Layer.provide(companionInboxLiveLayer),
-  Layer.provide(companionWebhookRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(CompanionWebhookStoreLive.pipe(Layer.provide(databaseLiveLayer))),
   Layer.provide(secretLiveLayer),
   Layer.provide(foundationLayer),
 );
@@ -178,7 +171,7 @@ const mcpRelayLiveLayer = mcpRelayLayer.pipe(
   Layer.provide(companionInboxLiveLayer),
   Layer.provide(companionWebhooksLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
 );
 
 const environmentPeerLinksLiveLayer = environmentPeerLinksLayer.pipe(
@@ -189,8 +182,8 @@ const environmentPeerLinksLiveLayer = environmentPeerLinksLayer.pipe(
       Layer.provide(NodeSocket.layerWebSocketConstructor),
     ),
   ),
-  Layer.provide(environmentPeerLinkRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(EnvironmentPeerLinkStoreLive.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(environmentStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
@@ -201,12 +194,12 @@ const environmentLiveLayer = environmentServiceLayer.pipe(
   Layer.provide(adminTokenRotationLiveLayer),
   Layer.provide(secretLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
-  Layer.provide(environmentRepositoryLiveLayer),
+  Layer.provide(environmentStoreLiveLayer),
   Layer.provide(foundationLayer),
 );
 
 const t3codeWebLiveLayer = T3CodeWebServiceLive.pipe(
-  Layer.provide(settingsRepositoryLiveLayer),
+  Layer.provide(settingsStoreLiveLayer),
   Layer.provide(secretLiveLayer),
   Layer.provide(NodeHttpClient.layerFetch),
   Layer.provide(foundationLayer),
@@ -298,10 +291,10 @@ const routesLayer = Layer.mergeAll(
   Layer.provideMerge(environmentLiveLayer),
   Layer.provideMerge(environmentPeerLinksLiveLayer),
   Layer.provideMerge(authLiveLayer),
-  Layer.provideMerge(environmentRepositoryLiveLayer),
-  Layer.provideMerge(settingsRepositoryLiveLayer),
+  Layer.provideMerge(environmentStoreLiveLayer),
+  Layer.provideMerge(settingsStoreLiveLayer),
   Layer.provideMerge(t3codeWebLiveLayer),
-  Layer.provideMerge(authRepositoryLiveLayer),
+  Layer.provideMerge(authStoreLiveLayer),
   Layer.provideMerge(databaseLiveLayer),
   Layer.provideMerge(foundationLayer),
 );
@@ -366,9 +359,9 @@ export const runtimeLayer = serveLayer.pipe(
   Layer.provide(serverLayer),
   Layer.provideMerge(foundationLayer),
   Layer.provideMerge(databaseLiveLayer),
-  Layer.provideMerge(authRepositoryLiveLayer),
-  Layer.provideMerge(environmentRepositoryLiveLayer),
-  Layer.provideMerge(settingsRepositoryLiveLayer),
+  Layer.provideMerge(authStoreLiveLayer),
+  Layer.provideMerge(environmentStoreLiveLayer),
+  Layer.provideMerge(settingsStoreLiveLayer),
   Layer.provideMerge(t3codeWebLiveLayer),
   Layer.provideMerge(authLiveLayer),
   Layer.provideMerge(environmentLiveLayer),

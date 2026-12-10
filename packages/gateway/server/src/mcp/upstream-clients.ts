@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { EnvironmentRow } from "../db/environment-repository.ts";
+import type { EnvironmentRow } from "../db/environment-store.ts";
 import { joinBaseUrl } from "../environments/urls.ts";
 import { GATEWAY_VERSION } from "../version.ts";
 import { McpUpstreamCredentials } from "./upstream-credentials.ts";

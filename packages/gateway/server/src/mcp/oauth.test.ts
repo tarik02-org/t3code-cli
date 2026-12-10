@@ -11,9 +11,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { configLayer } from "../config.ts";
 import { SecretEncryption } from "../crypto/secret-encryption.ts";
-import { GatewayDatabase, layer as databaseLayer } from "../db/database.ts";
-import { layer as environmentRepositoryLayer } from "../db/environment-repository.ts";
-import { layer as grantRepositoryLayer } from "../db/mcp-grant-repository.ts";
+import { GatewayDatabaseLive } from "../db/database.ts";
+import { EnvironmentStoreLive } from "../db/environment-store.ts";
+import { McpGrantStoreLive } from "../db/mcp-grant-store.ts";
 import { McpGrants, layer as grantsLayer } from "./grants.ts";
 import { layer as oauthLayer, McpOAuth, mcpOAuthUrls } from "./oauth.ts";
 
@@ -36,28 +36,18 @@ const foundation = Layer.mergeAll(
     }),
   ),
 );
-const repositories = Layer.mergeAll(environmentRepositoryLayer, grantRepositoryLayer).pipe(
-  Layer.provideMerge(databaseLayer),
+const stores = Layer.mergeAll(EnvironmentStoreLive, McpGrantStoreLive).pipe(
+  Layer.provideMerge(GatewayDatabaseLive),
 );
 const testLayer = oauthLayer.pipe(
   Layer.provideMerge(grantsLayer),
-  Layer.provideMerge(repositories),
+  Layer.provideMerge(stores),
   Layer.provideMerge(foundation),
 );
 
 const run = <A, E>(
-  effect: Effect.Effect<
-    A,
-    E,
-    McpOAuth | McpGrants | GatewayDatabase | SecureRandom.SecureRandom | Digest.Digest
-  >,
-) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* (yield* GatewayDatabase).runMigrations;
-      return yield* effect;
-    }).pipe(Effect.provide(Layer.merge(testLayer, TestClock.layer()))),
-  );
+  effect: Effect.Effect<A, E, McpOAuth | McpGrants | SecureRandom.SecureRandom | Digest.Digest>,
+) => Effect.runPromise(effect.pipe(Effect.provide(Layer.merge(testLayer, TestClock.layer()))));
 
 /** Registers a client and walks it through the authorization code flow. */
 const signIn = Effect.gen(function* () {
