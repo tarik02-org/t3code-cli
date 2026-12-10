@@ -78,8 +78,11 @@ export const parseCatalog = (value: unknown): CatalogDocument => {
 
   try {
     return decodeCatalogDocument(value);
-  } catch {
-    throw new Error("T3 Code's saved environments could not be read; open T3 Code to repair them.");
+  } catch (cause) {
+    throw new Error(
+      "T3 Code's saved environments could not be read; open T3 Code to repair them.",
+      { cause },
+    );
   }
 };
 
