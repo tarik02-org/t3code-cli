@@ -1,4 +1,4 @@
-import { blob, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { McpAccess, McpGrantKind } from "@t3code-gateway/contracts/schemas";
 
 export const gatewaySettings = sqliteTable("gateway_settings", {
@@ -172,5 +172,57 @@ export const companionFollows = sqliteTable(
         table.targetThreadId,
       ],
     }),
+  ],
+);
+
+export type InboxNoticeSource = "follow" | "webhook";
+export type InboxDeliveryState = "pending" | "woken" | "delivered" | "expired";
+export type InboxWakeMode = "queue" | "steer";
+export type InboxOnSettled = "skip" | "deliver" | "hold";
+
+/** Durable per-recipient-thread queue of notices drained by `gateway_yield`. */
+export const companionInboxNotices = sqliteTable(
+  "companion_inbox_notices",
+  {
+    id: text("id").primaryKey(),
+    recipientEnvironmentId: text("recipient_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    recipientThreadId: text("recipient_thread_id").notNull(),
+    source: text("source").$type<InboxNoticeSource>().notNull(),
+    /** Producer instance identifier (e.g. target thread key for follows, webhook id for webhooks). */
+    sourceId: text("source_id").notNull(),
+    /** Optional human-readable producer label (e.g. webhook name) used in expiry summaries. */
+    sourceLabel: text("source_label"),
+    kind: text("kind").notNull(),
+    /** Idempotency key preventing duplicate enqueueing of the same producer event. */
+    dedupeKey: text("dedupe_key"),
+    /** When set, a newer undelivered notice from the same source with this key replaces the older one. */
+    coalesceKey: text("coalesce_key"),
+    payloadJson: text("payload_json").notNull(),
+    /** Relay access used to wake the recipient thread. */
+    access: text("access").$type<McpAccess>().notNull(),
+    wakeMode: text("wake_mode").$type<InboxWakeMode>().notNull().default("queue"),
+    onSettled: text("on_settled").$type<InboxOnSettled>().notNull().default("deliver"),
+    deliveryState: text("delivery_state").$type<InboxDeliveryState>().notNull().default("pending"),
+    requestId: text("request_id").notNull(),
+    /** Earliest ISO timestamp when this notice may trigger a wake or yield delivery. */
+    availableAt: text("available_at").notNull(),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at"),
+    deliveredAt: text("delivered_at"),
+  },
+  (table) => [
+    index("idx_companion_inbox_notices_recipient_state").on(
+      table.recipientEnvironmentId,
+      table.recipientThreadId,
+      table.deliveryState,
+    ),
+    index("idx_companion_inbox_notices_state_expires").on(table.deliveryState, table.expiresAt),
+    index("idx_companion_inbox_notices_dedupe").on(
+      table.recipientEnvironmentId,
+      table.recipientThreadId,
+      table.dedupeKey,
+    ),
   ],
 );

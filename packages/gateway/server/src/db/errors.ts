@@ -18,6 +18,7 @@ const DatabaseOperation = Schema.Literals([
   "environmentClientSessions",
   "environmentPeerLinks",
   "companionFollows",
+  "companionInbox",
 ]);
 
 type DatabaseOperation = typeof DatabaseOperation.Type;

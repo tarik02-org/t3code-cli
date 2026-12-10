@@ -93,3 +93,18 @@ export class CompanionSendError extends Schema.TaggedError<CompanionSendError>()
     cause: Schema.optionalKey(Schema.Union([McpRelayError, Schema.instanceOf(RelayRpcError)])),
   },
 ) {}
+
+export class InboxPayloadCodecError extends Schema.TaggedError<InboxPayloadCodecError>()(
+  "InboxPayloadCodecError",
+  {
+    operation: Schema.Literals(["encode", "decode"]),
+    noticeId: Schema.optionalKey(Schema.String),
+    cause: Schema.instanceOf(Schema.SchemaError),
+  },
+) {
+  override get message() {
+    return this.noticeId === undefined
+      ? `Companion inbox payload ${this.operation} failed`
+      : `Companion inbox payload ${this.operation} failed for notice ${this.noticeId}`;
+  }
+}

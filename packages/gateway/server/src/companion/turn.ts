@@ -4,6 +4,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@tarik02/t3code-client/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 
 /**
  * How long a run must have ended before it counts. The server starts the run for a queued
@@ -178,48 +179,59 @@ const trimText = (text: string) => {
     : `${trimmed.slice(0, noticeTextLength).trimEnd()}… [cut; read the thread for the rest]`;
 };
 
+const NoticeQuestionOptionSchema = Schema.Struct({
+  label: Schema.String,
+  description: Schema.String,
+});
+
+const NoticeQuestionSchema = Schema.Struct({
+  id: Schema.String,
+  header: Schema.String,
+  question: Schema.String,
+  multiSelect: Schema.Boolean,
+  options: Schema.Array(NoticeQuestionOptionSchema),
+});
+
+export const NoticeRequestSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("question"),
+    requestId: Schema.String,
+    questions: Schema.Array(NoticeQuestionSchema),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("approval"),
+    requestId: Schema.String,
+    approvalKind: Schema.String,
+    detail: Schema.NullOr(Schema.String),
+  }),
+]);
+
 /** What a thread waits on, as a notice carries it. */
-export type NoticeRequest =
-  | {
-      readonly kind: "question";
-      readonly requestId: string;
-      readonly questions: ReadonlyArray<{
-        readonly id: string;
-        readonly header: string;
-        readonly question: string;
-        readonly multiSelect: boolean;
-        readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
-      }>;
-    }
-  | {
-      readonly kind: "approval";
-      readonly requestId: string;
-      /** What it asks to do, such as `command`. */
-      readonly approvalKind: string;
-      readonly detail: string | null;
-    };
+export type NoticeRequest = typeof NoticeRequestSchema.Type;
+
+export const FollowNoticePayloadSchema = Schema.Struct({
+  kind: Schema.Literals(["done", "failed", "interrupted", "asks"]),
+  thread: Schema.Struct({
+    threadId: Schema.String,
+    /** The gateway slug of its environment, as the relay's tools take it. */
+    environment: Schema.String,
+    /** T3 Code's id of that environment, as T3 Code's MCP tools take it; null when unknown. */
+    environmentId: Schema.NullOr(Schema.String),
+    link: Schema.String,
+    title: Schema.NullOr(Schema.String),
+  }),
+  /** The run that ended; null for `asks`. */
+  runId: Schema.NullOr(Schema.String),
+  /** The turn's own answer, or for `asks` the latest message, cut at {@link noticeTextLength}. */
+  message: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  request: Schema.NullOr(NoticeRequestSchema),
+  /** How to act on it with T3 Code's tools. */
+  next: Schema.String,
+});
 
 /** What `yield` returns for one thread. */
-export interface NoticePayload {
-  readonly kind: "done" | "failed" | "interrupted" | "asks";
-  readonly thread: {
-    readonly threadId: string;
-    /** The gateway slug of its environment, as the relay's tools take it. */
-    readonly environment: string;
-    /** T3 Code's id of that environment, as T3 Code's MCP tools take it; null when unknown. */
-    readonly environmentId: string | null;
-    readonly link: string;
-    readonly title: string | null;
-  };
-  /** The run that ended; null for `asks`. */
-  readonly runId: string | null;
-  /** The turn's own answer, or for `asks` the latest message, cut at {@link noticeTextLength}. */
-  readonly message: string | null;
-  readonly error: string | null;
-  readonly request: NoticeRequest | null;
-  /** How to act on it with T3 Code's tools. */
-  readonly next: string;
-}
+export type NoticePayload = typeof FollowNoticePayloadSchema.Type;
 
 const kindOf = (notice: Notice): NoticePayload["kind"] => {
   if (notice.key.field === "request") {

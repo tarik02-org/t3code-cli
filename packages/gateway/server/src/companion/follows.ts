@@ -6,12 +6,10 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
 import { CompanionFollowRepository } from "../db/companion-follow-repository.ts";
@@ -23,16 +21,14 @@ import {
   type CompanionUnknownEnvironmentError,
 } from "./error.ts";
 import { type Follow, followKey, type ThreadRef, threadRefKey } from "./follow.ts";
+import { CompanionInbox } from "./inbox.ts";
 import { latestAssistantMessage, noticeRequest, runAnswer, threadLastError } from "./projection.ts";
 import {
-  awaitsUserReply,
-  batchRequestId,
   batchWindowMs,
   buildNotice,
   currentNotice,
   dueNotice,
   initialMemory,
-  inTurn,
   type Notice,
   type NoticePayload,
   noticeRequestId,
@@ -41,21 +37,14 @@ import {
   rememberNotice,
   type ThreadObservation,
 } from "./turn.ts";
-import {
-  callerMessages,
-  deliveryRoute,
-  emptyYield,
-  wakeMessage,
-  type YieldResult,
-} from "./yield.ts";
+import type { YieldResult } from "./yield.ts";
 
 const tickInterval = Duration.seconds(2);
-/** The longest one round of checks and deliveries may take. */
+/** The longest one round of follow checks may take. */
 const tickTimeout = Duration.seconds(60);
 const readTimeout = Duration.seconds(30);
-/** How long a delivery that failed waits before it is tried again. */
+/** How long a failed target read waits before it is tried again. */
 const retryDelay = Duration.seconds(30);
-const deliveryTimeout = Duration.seconds(30);
 
 export interface FollowResult {
   readonly link: string;
@@ -72,21 +61,11 @@ const involves = (ref: ThreadRef) => (follow: Follow) =>
   threadRefKey(follow.target) === threadRefKey(ref) ||
   threadRefKey(follow.follower) === threadRefKey(ref);
 
-const outcomeWords = {
-  skipped: "skipped, no message of its own,",
-  yielded: "returned by yield",
-} as const;
+const followNoticeDedupeKey = (target: ThreadRef, notice: Notice) =>
+  `follow:${threadRefKey(target)}:${notice.key.field}:${notice.key.id}`;
 
-interface Waiter {
-  readonly ref: ThreadRef;
-  readonly sinceMs: number;
-  readonly done: Deferred.Deferred<YieldResult>;
-}
-
-interface DueItem {
-  readonly follow: Follow;
-  readonly notice: Notice;
-}
+/** Coalesce key per target so superseded undelivered notices (run A -> run B, done -> asks) are replaced. */
+const followCoalesceKey = (target: ThreadRef) => `follow:${threadRefKey(target)}`;
 
 type Seen =
   | { readonly shell: OrchestrationV2ThreadShell }
@@ -145,7 +124,7 @@ export class CompanionFollows extends Context.Service<
     readonly forgetEnvironment: (environmentId: string) => Effect.Effect<void>;
     /** The environments some follow has a thread on, which the watcher keeps a stream open to. */
     readonly environmentIds: Effect.Effect<ReadonlySet<string>>;
-    /** Delivers due notices until interrupted. */
+    /** Checks followed threads and enqueues due notices into the inbox until interrupted. */
     readonly run: Effect.Effect<never>;
   }
 >()("@t3code-gateway/server/companion/follows/CompanionFollows") {}
@@ -153,6 +132,7 @@ export class CompanionFollows extends Context.Service<
 export const make = Effect.gen(function* () {
   const environments = yield* CompanionEnvironments;
   const repository = yield* CompanionFollowRepository;
+  const inbox = yield* CompanionInbox;
   const lock = yield* Semaphore.make(1);
   const locked = Semaphore.withPermits(lock, 1);
 
@@ -166,17 +146,32 @@ export const make = Effect.gen(function* () {
   const seen = new Map<string, Seen>();
   const observe = (entry: Seen, nowMs: number) =>
     "shell" in entry ? observeThread(entry.shell, nowMs) : entry.observation;
-  // By follower thread ref key: when a failed wake is tried again, when its oldest due notice
-  // became due, and the followers woken for what is due now, until a `yield` takes it.
-  const retryAt = new Map<string, number>();
-  const firstDueAt = new Map<string, number>();
-  const woken = new Set<string>();
-  /** Whether a follower's latest message asks the user, by the row version it was read at. */
-  const askedUser = new Map<string, { readonly version: number; readonly awaits: boolean }>();
+  /** By follow key: when a failed target read is tried again. */
+  const targetRetryAt = new Map<string, number>();
+  /**
+   * By follow key: the dedupe key of an undelivered `asks` notice currently queued in the inbox.
+   * Tracked so invalidation runs only when a pending request actually clears or changes.
+   */
+  const queuedAskKey = new Map<string, string>();
+  const existingAsks = yield* inbox
+    .listUndeliveredSourceKinds("follow", "asks")
+    .pipe(
+      Effect.catchTag("DatabaseError", (error) =>
+        Effect.logWarning("Could not load queued companion ask notices").pipe(
+          Effect.annotateLogs({ reason: error.message }),
+          Effect.as([]),
+        ),
+      ),
+    );
+  for (const entry of existingAsks) {
+    if (entry.dedupeKey !== null) {
+      queuedAskKey.set(`${threadRefKey(entry.recipient)}>${entry.sourceId}`, entry.dedupeKey);
+    }
+  }
+
   /** Followed threads being read because the shell stream left them out. */
   const leftOut = new Set<string>();
   const background = yield* FiberSet.make();
-  const waiters = new Map<string, Waiter>();
 
   yield* Effect.logInfo(`${follows.size} companion follows loaded`);
 
@@ -187,9 +182,13 @@ export const make = Effect.gen(function* () {
   ) {
     const ended = [...follows.values()].filter(drop);
     for (const follow of ended) {
-      follows.delete(followKey(follow));
+      const key = followKey(follow);
+      follows.delete(key);
+      targetRetryAt.delete(key);
+      queuedAskKey.delete(key);
+      yield* inbox.dropSource(follow.follower, threadRefKey(follow.target));
       yield* repository.remove(follow).pipe(logDatabaseError("remove"));
-      yield* Effect.logInfo(`Companion follow ${followKey(follow)} ended: ${reason}`);
+      yield* Effect.logInfo(`Companion follow ${key} ended: ${reason}`);
     }
     return ended.length;
   });
@@ -220,280 +219,155 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  /** Records a notice as told, however it ended. */
-  const settle = Effect.fn("CompanionFollows.settle")(function* (
-    item: DueItem,
-    outcome: keyof typeof outcomeWords,
+  const recordRemembered = Effect.fn("CompanionFollows.recordRemembered")(function* (
+    follow: Follow,
+    notice: Notice,
+    outcome: "skipped" | "enqueued",
   ) {
-    const key = followKey(item.follow);
+    const key = followKey(follow);
     yield* locked(
       Effect.gen(function* () {
         const current = follows.get(key);
         if (current === undefined) {
           return;
         }
-        const next = { ...current, ...rememberNotice(current, item.notice) };
+        const next = { ...current, ...rememberNotice(current, notice) };
         follows.set(key, next);
         yield* repository.save(next).pipe(logDatabaseError("save"));
       }),
     );
     yield* Effect.logInfo(
-      `Companion ${outcomeWords[outcome]} ${item.notice.key.field} ${item.notice.key.id} for ${key}`,
+      `Companion ${outcome === "skipped" ? "skipped, no message of its own," : "enqueued"} ${notice.key.field} ${notice.key.id} for ${key}`,
     );
   });
-
-  /**
-   * Renders a follower's due notices. A turn without an answer of its own is settled here, as
-   * nothing worth telling.
-   */
-  const renderDue = Effect.fn("CompanionFollows.renderDue")(function* (
-    items: ReadonlyArray<DueItem>,
-  ) {
-    const rendered: Array<{ readonly item: DueItem; readonly payload: NoticePayload }> = [];
-    for (const item of items) {
-      const payload = yield* render(item.follow.target, item.notice, "delivery");
-      if (payload === null) {
-        yield* settle(item, "skipped");
-      } else {
-        rendered.push({ item, payload });
-      }
-    }
-    return rendered;
-  });
-
-  /** Returns a follower's notices from its waiting `yield`; only then are they told. */
-  const handToYield = Effect.fn("CompanionFollows.handToYield")(function* (
-    waiter: Waiter,
-    items: ReadonlyArray<DueItem>,
-  ) {
-    const rendered = yield* renderDue(items);
-    if (rendered.length === 0) {
-      return;
-    }
-    // False when the call ended meanwhile: the notices stay due for the next `yield`.
-    const taken = yield* Deferred.succeed(waiter.done, {
-      notices: rendered.map((entry) => entry.payload),
-      messages: [],
-      timedOut: false,
-    });
-    if (taken) {
-      for (const entry of rendered) {
-        yield* settle(entry.item, "yielded");
-      }
-    }
-  });
-
-  /**
-   * Tells a follower outside `yield` that notices wait, with one static message that carries
-   * none of them: they come only as the result of its next `yield`.
-   */
-  const wake = Effect.fn("CompanionFollows.wake")(function* (
-    follower: ThreadRef,
-    items: ReadonlyArray<DueItem>,
-  ) {
-    const rendered = yield* renderDue(items);
-    const first = rendered[0];
-    if (first === undefined) {
-      return "nothing" as const;
-    }
-    const requestId = batchRequestId(
-      rendered.map((entry) =>
-        noticeRequestId(entry.item.follow.follower, entry.item.follow.target, entry.item.notice),
-      ),
-    );
-    const environment = yield* environments.resolve(follower.environmentId);
-    return yield* environment
-      .sendAgentMessage({
-        threadId: follower.threadId,
-        message: wakeMessage,
-        requestId,
-        access: first.item.follow.access,
-      })
-      .pipe(
-        Effect.timeout(deliveryTimeout),
-        Effect.as("sent" as const),
-        Effect.catchTags({
-          // T3 Code said no, such as to a deleted follower: trying again changes nothing.
-          CompanionSendError: (error) =>
-            Effect.logWarning(`Companion could not wake ${threadRefKey(follower)}`).pipe(
-              Effect.annotateLogs({ reason: error.message }),
-              Effect.as(error.refused ? ("refused" as const) : ("failed" as const)),
-            ),
-          TimeoutError: () =>
-            Effect.logWarning(`Companion wake of ${threadRefKey(follower)} timed out`).pipe(
-              Effect.as("failed" as const),
-            ),
-        }),
-      );
-  });
-
-  /**
-   * Whether the follower ended its turn asking the user something in plain words, with no answer
-   * yet: a wake would start a turn over the user's reply, so it waits for that reply. Read once
-   * per change of the follower's row.
-   */
-  const awaitsUser = Effect.fn("CompanionFollows.awaitsUser")(function* (
-    follower: ThreadRef,
-    entry: Seen | undefined,
-  ) {
-    const key = threadRefKey(follower);
-    const version =
-      entry !== undefined && "shell" in entry
-        ? DateTime.toEpochMillis(entry.shell.updatedAt)
-        : null;
-    const cached = askedUser.get(key);
-    if (version !== null && cached?.version === version) {
-      return cached.awaits;
-    }
-    const awaits = yield* environments.resolve(follower.environmentId).pipe(
-      Effect.flatMap((environment) => environment.readThread(follower.threadId)),
-      Effect.map((projection) => awaitsUserReply(projection.messages)),
-      Effect.catchTags({
-        CompanionEnvironmentError: (error) =>
-          Effect.logWarning(`Companion could not read the messages of ${key}`).pipe(
-            Effect.annotateLogs({ reason: error.message }),
-            Effect.as(false),
-          ),
-        CompanionUnknownEnvironmentError: () => Effect.succeed(false),
-      }),
-    );
-    if (version !== null) {
-      askedUser.set(key, { version, awaits });
-    }
-    return awaits;
-  });
-
-  /** Ends a waiting `yield` whose thread got a message: the caller should answer it. */
-  const wakeOnMessages = Effect.gen(function* () {
-    for (const [key, waiter] of waiters) {
-      const entry = seen.get(key);
-      const latestMs =
-        entry !== undefined && "shell" in entry && entry.shell.latestUserMessageAt !== null
-          ? DateTime.toEpochMillis(entry.shell.latestUserMessageAt)
-          : 0;
-      if (latestMs <= waiter.sinceMs) {
-        continue;
-      }
-      const environment = yield* environments.resolve(waiter.ref.environmentId);
-      const messages = callerMessages(
-        (yield* environment.readThread(waiter.ref.threadId)).messages,
-        waiter.sinceMs,
-      );
-      if (messages.length > 0) {
-        yield* Deferred.succeed(waiter.done, { notices: [], messages, timedOut: false });
-      }
-    }
-  }).pipe(
-    Effect.catchTags({
-      CompanionEnvironmentError: (error) =>
-        Effect.logWarning("Companion could not read a waiting caller's messages").pipe(
-          Effect.annotateLogs({ reason: error.message }),
-        ),
-      CompanionUnknownEnvironmentError: () => Effect.void,
-    }),
-  );
 
   const tick = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
-    const batches = yield* locked(
+    const { due, staleAsks } = yield* locked(
       Effect.sync(() => {
-        const byFollower = new Map<string, { follower: ThreadRef; items: Array<DueItem> }>();
+        const items: Array<{ readonly follow: Follow; readonly notice: Notice }> = [];
+        const invalidate: Array<{
+          readonly key: string;
+          readonly recipient: ThreadRef;
+          readonly sourceId: string;
+          readonly keepDedupeKey: string | null;
+        }> = [];
         for (const follow of follows.values()) {
+          const key = followKey(follow);
           const entry = seen.get(threadRefKey(follow.target));
-          const notice = entry === undefined ? null : dueNotice(follow, observe(entry, nowMs));
-          if (notice === null) {
+          if (entry === undefined) {
             continue;
           }
-          const key = threadRefKey(follow.follower);
-          const batch = byFollower.get(key) ?? { follower: follow.follower, items: [] };
-          batch.items.push({ follow, notice });
-          byFollower.set(key, batch);
+          const observation = observe(entry, nowMs);
+          // Only invalidate when we actually have a queued `asks` notice whose request changed/cleared.
+          const currentAskKey = queuedAskKey.get(key);
+          if (currentAskKey !== undefined) {
+            const activeRequestKey =
+              observation.kind === "asks"
+                ? followNoticeDedupeKey(follow.target, {
+                    key: { field: "request", id: observation.requestId },
+                  })
+                : null;
+            if (activeRequestKey !== currentAskKey) {
+              invalidate.push({
+                key,
+                recipient: follow.follower,
+                sourceId: threadRefKey(follow.target),
+                keepDedupeKey: activeRequestKey,
+              });
+              queuedAskKey.delete(key);
+            }
+          }
+          if ((targetRetryAt.get(key) ?? 0) > nowMs) {
+            continue;
+          }
+          const notice = dueNotice(follow, observation);
+          if (notice !== null) {
+            items.push({ follow, notice });
+          }
         }
-        return byFollower;
+        return { due: items, staleAsks: invalidate };
       }),
     );
-    for (const key of firstDueAt.keys()) {
-      if (!batches.has(key)) {
-        firstDueAt.delete(key);
-        woken.delete(key);
-      }
+
+    for (const entry of staleAsks) {
+      yield* inbox.dropSourceKind(entry.recipient, entry.sourceId, "asks", entry.keepDedupeKey);
     }
-    for (const [key, batch] of batches) {
-      const firstMs = firstDueAt.get(key) ?? nowMs;
-      firstDueAt.set(key, firstMs);
-      if (nowMs - firstMs < batchWindowMs) {
-        continue;
-      }
-      const follower = seen.get(key);
-      const waiter = waiters.get(key);
-      const route = deliveryRoute({
-        yielding: waiter !== undefined,
-        inTurn: follower !== undefined && "shell" in follower && inTurn(follower.shell, nowMs),
-        // One wake per batch: no second one while the first is unanswered.
-        coolingDown: woken.has(key) || (retryAt.get(key) ?? 0) > nowMs,
-      });
-      if (route === "hold") {
-        continue;
-      }
-      const delivered = Effect.gen(function* () {
-        if (route === "yield" && waiter !== undefined) {
-          yield* handToYield(waiter, batch.items);
+
+    for (const item of due) {
+      const key = followKey(item.follow);
+      yield* Effect.gen(function* () {
+        const payload = yield* render(item.follow.target, item.notice, "delivery");
+        if (payload === null) {
+          yield* recordRemembered(item.follow, item.notice, "skipped");
+          targetRetryAt.delete(key);
           return;
         }
-        if (yield* awaitsUser(batch.follower, follower)) {
+        const dedupeKey = followNoticeDedupeKey(item.follow.target, item.notice);
+        // Under the lock, so an unfollow that ran while rendering can't be undone by this enqueue;
+        // the follow's current access also covers a re-follow at another level.
+        const enqueued = yield* locked(
+          Effect.gen(function* () {
+            const currentFollow = follows.get(key);
+            if (currentFollow === undefined) {
+              return false;
+            }
+            yield* inbox.enqueue({
+              recipient: item.follow.follower,
+              source: "follow",
+              sourceId: threadRefKey(item.follow.target),
+              kind: payload.kind,
+              dedupeKey,
+              coalesceKey: followCoalesceKey(item.follow.target),
+              payload,
+              access: currentFollow.access,
+              wakeMode: "queue",
+              onSettled: "deliver",
+              requestId: noticeRequestId(item.follow.follower, item.follow.target, item.notice),
+              availableAtMs: nowMs + batchWindowMs,
+              expiresAtMs: null,
+            });
+            return true;
+          }),
+        );
+        if (!enqueued) {
           return;
         }
-        const outcome = yield* wake(batch.follower, batch.items);
-        if (outcome === "failed") {
-          retryAt.set(key, nowMs + Duration.toMillis(retryDelay));
-        } else if (outcome !== "nothing") {
-          retryAt.delete(key);
-          woken.add(key);
-          yield* Effect.logInfo(`Companion woke ${key} for ${batch.items.length} notices`);
+        if (payload.kind === "asks") {
+          queuedAskKey.set(key, dedupeKey);
+        } else {
+          queuedAskKey.delete(key);
         }
-      });
-      yield* delivered.pipe(
+        yield* recordRemembered(item.follow, item.notice, "enqueued");
+        targetRetryAt.delete(key);
+      }).pipe(
         Effect.catchTags({
           CompanionEnvironmentError: (error) =>
-            Effect.logWarning(`Companion could not deliver to ${key}`).pipe(
+            Effect.logWarning(`Companion could not read followed thread for ${key}`).pipe(
               Effect.annotateLogs({ reason: error.message }),
               Effect.andThen(
-                Effect.sync(() => retryAt.set(key, nowMs + Duration.toMillis(retryDelay))),
+                Effect.sync(() => targetRetryAt.set(key, nowMs + Duration.toMillis(retryDelay))),
               ),
             ),
-          // The watcher ends follows on removed environments; a disabled one waits to return.
           CompanionUnknownEnvironmentError: () => Effect.void,
+          DatabaseError: (error) =>
+            Effect.logWarning(`Companion could not enqueue notice for ${key}`).pipe(
+              Effect.annotateLogs({ reason: error.message }),
+            ),
+          InboxPayloadCodecError: (error) =>
+            Effect.logWarning(`Companion could not encode notice for ${key}`).pipe(
+              Effect.annotateLogs({ reason: error.message }),
+            ),
         }),
       );
     }
-    yield* wakeOnMessages;
   });
 
   const yieldFor = Effect.fn("CompanionFollows.yield")(function* (
     follower: ThreadRef,
     seconds: number,
   ) {
-    const key = threadRefKey(follower);
-    const done = yield* Deferred.make<YieldResult>();
-    const previous = waiters.get(key);
-    if (previous !== undefined) {
-      yield* Deferred.succeed(previous.done, emptyYield(false));
-    }
-    waiters.set(key, { ref: follower, sinceMs: yield* Clock.currentTimeMillis, done });
-    // Whatever is due now comes as this call's result; anything later earns a new wake.
-    woken.delete(key);
-    return yield* Deferred.await(done).pipe(
-      Effect.timeoutOption(Duration.seconds(seconds)),
-      Effect.map(Option.getOrElse(() => emptyYield(true))),
-      // Also on a cancelled call: its notices then go out as a queued message.
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (waiters.get(key)?.done === done) {
-            waiters.delete(key);
-          }
-        }),
-      ),
-    );
+    return yield* inbox.yield(follower, seconds);
   });
 
   const follow = Effect.fn("CompanionFollows.follow")(function* (input: {
@@ -504,7 +378,9 @@ export const make = Effect.gen(function* () {
     const follower = yield* checkThreadId(input.follower);
     const target = yield* checkThreadId(input.target);
     if (threadRefKey(follower) === threadRefKey(target)) {
-      return yield* new CompanionInvalidRequestError({ message: "A thread cannot follow itself" });
+      return yield* new CompanionInvalidRequestError({
+        message: "A thread cannot follow itself",
+      });
     }
     const findThread = Effect.fn("CompanionFollows.findThread")(function* (
       ref: ThreadRef,
@@ -536,7 +412,7 @@ export const make = Effect.gen(function* () {
     const observation = entry === undefined ? fromProjection : observe(entry, nowMs);
     const key = followKey({ follower, target });
 
-    yield* locked(
+    const updatedAccess = yield* locked(
       Effect.gen(function* () {
         if (!seen.has(threadRefKey(target))) {
           seen.set(threadRefKey(target), { observation });
@@ -557,9 +433,15 @@ export const make = Effect.gen(function* () {
         follows.set(key, next);
         if (existing === undefined) {
           yield* Effect.logInfo(`Companion follow ${key} started`);
+          return false;
         }
+        return existing.access !== input.access;
       }),
     );
+
+    if (updatedAccess) {
+      yield* inbox.updateSourceAccess(follower, threadRefKey(target), input.access);
+    }
 
     const known = currentNotice(observation);
     return {
@@ -621,7 +503,6 @@ export const make = Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
     const toRead = yield* locked(
       Effect.gen(function* () {
-        const listed = new Set<string>(list.threads.map((shell) => shell.id));
         for (const shell of list.threads) {
           seen.set(threadRefKey({ environmentId, threadId: shell.id }), { shell });
         }
@@ -632,6 +513,12 @@ export const make = Effect.gen(function* () {
             `thread ${shell.id} was archived`,
           );
         }
+        for (const follow of follows.values()) {
+          if (follow.target.environmentId === environmentId) {
+            targetRetryAt.delete(followKey(follow));
+          }
+        }
+        const listed = new Set<string>(list.threads.map((shell) => shell.id));
         const stale = (ref: ThreadRef) => {
           const entry = seen.get(threadRefKey(ref));
           if (entry === undefined) {

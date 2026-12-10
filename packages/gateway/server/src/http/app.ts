@@ -28,8 +28,10 @@ import { layer as mcpRelayLayer } from "../mcp/relay.ts";
 import { layer as mcpUpstreamClientsLayer } from "../mcp/upstream-clients.ts";
 import { layer as companionEnvironmentsLayer } from "../companion/environments-live.ts";
 import { CompanionFollows, layer as companionFollowsLayer } from "../companion/follows.ts";
+import { CompanionInbox, layer as companionInboxLayer } from "../companion/inbox.ts";
 import { runCompanionWatcher } from "../companion/watcher.ts";
 import { layer as companionFollowRepositoryLayer } from "../db/companion-follow-repository.ts";
+import { layer as companionInboxRepositoryLayer } from "../db/companion-inbox-repository.ts";
 import { layer as mcpOAuthLayer } from "../mcp/oauth.ts";
 import { layer as mcpOAuthRoutesLayer } from "./mcp-oauth-routes.ts";
 import { layer as mcpRoutesLayer } from "./mcp-routes.ts";
@@ -147,7 +149,14 @@ const companionEnvironmentsLiveLayer = companionEnvironmentsLayer.pipe(
   Layer.provide(environmentRepositoryLiveLayer),
 );
 
+const companionInboxLiveLayer = companionInboxLayer.pipe(
+  Layer.provide(companionEnvironmentsLiveLayer),
+  Layer.provide(companionInboxRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
+  Layer.provide(foundationLayer),
+);
+
 const companionFollowsLiveLayer = companionFollowsLayer.pipe(
+  Layer.provide(companionInboxLiveLayer),
   Layer.provide(companionEnvironmentsLiveLayer),
   Layer.provide(companionFollowRepositoryLayer.pipe(Layer.provide(databaseLiveLayer))),
 );
@@ -230,12 +239,15 @@ const bootstrapLayer = Layer.effectDiscard(
     yield* clientSessions.run;
     const peerLinks = yield* EnvironmentPeerLinks;
     yield* peerLinks.run;
+    const companionInbox = yield* CompanionInbox;
+    yield* Effect.forkScoped(companionInbox.run, { startImmediately: true });
     const companion = yield* CompanionFollows;
     yield* Effect.forkScoped(companion.run, { startImmediately: true });
     yield* Effect.forkScoped(runCompanionWatcher, { startImmediately: true });
   }),
 ).pipe(
   Layer.provide(companionFollowsLiveLayer),
+  Layer.provide(companionInboxLiveLayer),
   Layer.provide(companionEnvironmentsLiveLayer),
   Layer.provide(traefikLiveLayer),
   Layer.provide(authLiveLayer),
