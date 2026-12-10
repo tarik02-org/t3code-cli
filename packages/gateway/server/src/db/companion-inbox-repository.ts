@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core/errors";
 import type { McpAccess } from "@t3code-gateway/contracts/schemas";
 import * as Context from "effect/Context";
@@ -103,6 +103,16 @@ export class CompanionInboxRepository extends Context.Service<
     readonly markExpired: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
     readonly deleteByIds: (ids: ReadonlyArray<string>) => Effect.Effect<void, DatabaseError>;
     readonly deleteForRecipient: (recipient: ThreadRef) => Effect.Effect<void, DatabaseError>;
+    readonly deleteUndeliveredForSource: (
+      recipient: ThreadRef,
+      sourceId: string,
+    ) => Effect.Effect<void, DatabaseError>;
+    readonly deleteUndeliveredForSourceKind: (
+      recipient: ThreadRef,
+      sourceId: string,
+      kind: string,
+      keepDedupeKey?: string | null,
+    ) => Effect.Effect<void, DatabaseError>;
     readonly deleteForEnvironment: (environmentId: string) => Effect.Effect<void, DatabaseError>;
   }
 >()("@t3code-gateway/server/db/companion-inbox-repository/CompanionInboxRepository") {}
@@ -351,6 +361,47 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.asVoid),
     );
 
+  const deleteUndeliveredForSource = (recipient: ThreadRef, sourceId: string) =>
+    catchQuery(
+      db
+        .delete(companionInboxNotices)
+        .where(
+          and(
+            eq(companionInboxNotices.recipientEnvironmentId, recipient.environmentId),
+            eq(companionInboxNotices.recipientThreadId, recipient.threadId),
+            eq(companionInboxNotices.sourceId, sourceId),
+            inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+          ),
+        )
+        .run()
+        .pipe(Effect.asVoid),
+    );
+
+  const deleteUndeliveredForSourceKind = (
+    recipient: ThreadRef,
+    sourceId: string,
+    kind: string,
+    keepDedupeKey?: string | null,
+  ) =>
+    catchQuery(
+      db
+        .delete(companionInboxNotices)
+        .where(
+          and(
+            eq(companionInboxNotices.recipientEnvironmentId, recipient.environmentId),
+            eq(companionInboxNotices.recipientThreadId, recipient.threadId),
+            eq(companionInboxNotices.sourceId, sourceId),
+            eq(companionInboxNotices.kind, kind),
+            inArray(companionInboxNotices.deliveryState, [...UNDELIVERED_STATES]),
+            ...(keepDedupeKey === undefined || keepDedupeKey === null
+              ? []
+              : [ne(companionInboxNotices.dedupeKey, keepDedupeKey)]),
+          ),
+        )
+        .run()
+        .pipe(Effect.asVoid),
+    );
+
   const deleteForEnvironment = (environmentId: string) =>
     catchQuery(
       db
@@ -371,6 +422,8 @@ export const make = Effect.gen(function* () {
     markExpired,
     deleteByIds,
     deleteForRecipient,
+    deleteUndeliveredForSource,
+    deleteUndeliveredForSourceKind,
     deleteForEnvironment,
   });
 });

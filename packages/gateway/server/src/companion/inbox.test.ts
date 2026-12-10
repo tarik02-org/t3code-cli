@@ -478,4 +478,46 @@ describe("CompanionInbox", () => {
         assert.deepStrictEqual([...(yield* inbox.environmentIds)], []);
       }).pipe(Effect.scoped, Effect.provide(database)),
   );
+
+  it.effect(
+    "drops undelivered notices by source or kind when a follow ends or a request resolves",
+    () =>
+      Effect.gen(function* () {
+        yield* addEnvironments;
+        const environments = makeEnvironments();
+        const { inbox } = yield* startInbox(environments);
+
+        // Enqueue an `asks` notice and a `done` notice from two sources.
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t1",
+          kind: "asks",
+          dedupeKey: "follow:env-b|t1:request:req-old",
+          payload: { ...makePayload("QUESTION", "run-1"), kind: "asks", runId: null },
+          access: "full-access",
+          requestId: "req-1",
+        });
+        yield* inbox.enqueue({
+          recipient,
+          source: "follow",
+          sourceId: "env-b|t2",
+          kind: "done",
+          dedupeKey: "follow:env-b|t2:run:run-2",
+          payload: makePayload("FROM_T2", "run-2"),
+          access: "full-access",
+          requestId: "req-2",
+        });
+
+        // Resolve the question on t1 and unfollow t2 before delivery.
+        yield* inbox.dropSourceKind(recipient, "env-b|t1", "asks", null);
+        yield* inbox.dropSource(recipient, "env-b|t2");
+
+        const waiting = yield* Effect.forkChild(inbox.yield(recipient, 1));
+        yield* pass(2);
+        const drained = yield* Fiber.join(waiting);
+        assert.isTrue(drained.timedOut);
+        assert.deepStrictEqual(drained.notices, []);
+      }).pipe(Effect.scoped, Effect.provide(database)),
+  );
 });
