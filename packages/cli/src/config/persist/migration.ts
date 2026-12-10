@@ -59,7 +59,7 @@ export const migrateV1FileToEncrypted = Effect.fn("migrateV1FileToEncrypted")(fu
     ),
   );
   const normalizedUrl = yield* normalizeHttpBaseUrl(config.url).pipe(
-    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
   );
   const crypto = yield* T3CredentialCrypto;
   const token = yield* crypto.encrypt({

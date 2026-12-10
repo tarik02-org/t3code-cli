@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { PlatformError } from "effect/PlatformError";
+import { SqlError } from "effect/sql/SqlError";
 
 import { ConfigError } from "../config/error.ts";
 import { UrlError } from "../config/url/index.ts";
@@ -29,27 +30,16 @@ export class AuthLocalDatabaseError extends Schema.TaggedError<AuthLocalDatabase
   {
     operation: Schema.Literals(["connect", "query", "schema"]),
     message: Schema.String,
-  },
-) {}
-
-export class AuthLocalSigningError extends Schema.TaggedError<AuthLocalSigningError>()(
-  "AuthLocalSigningError",
-  {
-    operation: Schema.Literals(["sign"]),
-    message: Schema.String,
-    cause: Schema.optionalKey(Schema.instanceOf(PlatformError)),
+    cause: Schema.optionalKey(
+      Schema.Union([Schema.instanceOf(PlatformError), Schema.instanceOf(SqlError)]),
+    ),
   },
 ) {}
 
 export class AuthLocalError extends Schema.TaggedError<AuthLocalError>()("AuthLocalError", {
   message: Schema.String,
   cause: Schema.optionalKey(
-    Schema.Union([
-      AuthLocalErrorCauseSchema,
-      AuthLocalSecretError,
-      AuthLocalDatabaseError,
-      AuthLocalSigningError,
-    ]),
+    Schema.Union([AuthLocalErrorCauseSchema, AuthLocalSecretError, AuthLocalDatabaseError]),
   ),
 }) {}
 

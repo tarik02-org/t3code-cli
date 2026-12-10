@@ -19,12 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { loadT3CliEnv } from "../config/env/env.ts";
 import { CliRuntime } from "../cli/runtime/service.ts";
 import { SqlClientFactory } from "../sql/service.ts";
-import {
-  AuthLocalDatabaseError,
-  AuthLocalError,
-  AuthLocalSecretError,
-  AuthLocalSigningError,
-} from "./error.ts";
+import { AuthLocalDatabaseError, AuthLocalError, AuthLocalSecretError } from "./error.ts";
 import { resolveLocalBaseDir } from "./local-base-dir.ts";
 import type { LocalAuthTokenInput, LocalAuthTokenResult } from "./type.ts";
 
@@ -90,17 +85,7 @@ export const makeT3LocalAuthToken = Effect.fn("makeT3LocalAuthToken")(function* 
     });
 
   const signPayload = (payload: string, secret: Uint8Array) =>
-    hmacSha256(secret, new TextEncoder().encode(payload)).pipe(
-      Effect.map(Base64Url.encode),
-      Effect.mapError(
-        (error) =>
-          new AuthLocalSigningError({
-            operation: "sign",
-            message: "failed to sign local auth payload",
-            cause: error,
-          }),
-      ),
-    );
+    hmacSha256(secret, new TextEncoder().encode(payload)).pipe(Effect.map(Base64Url.encode));
 
   function openAuthDatabase(dbPath: string) {
     return Effect.gen(function* () {
@@ -112,6 +97,7 @@ export const makeT3LocalAuthToken = Effect.fn("makeT3LocalAuthToken")(function* 
             new AuthLocalDatabaseError({
               operation: "connect",
               message: `failed to check local auth database: ${error.message}`,
+              cause: error,
             }),
         ),
       );
@@ -131,6 +117,7 @@ export const makeT3LocalAuthToken = Effect.fn("makeT3LocalAuthToken")(function* 
               new AuthLocalDatabaseError({
                 operation: "connect",
                 message: error.message,
+                cause: error,
               }),
             ),
         }),
@@ -152,16 +139,7 @@ export const makeT3LocalAuthToken = Effect.fn("makeT3LocalAuthToken")(function* 
     const secret = yield* readRequiredSigningSecret(input.secretsDir);
     const issuedAt = yield* DateTime.now;
     const expiresAt = DateTime.add(issuedAt, { milliseconds: defaultSessionTtlMs });
-    const sessionId = yield* crypto.uuidV4().pipe(
-      Effect.map((id) => AuthSessionId.make(id)),
-      Effect.mapError(
-        (error) =>
-          new AuthLocalSecretError({
-            message: "failed to generate auth session id",
-            cause: error,
-          }),
-      ),
-    );
+    const sessionId = AuthSessionId.make(yield* crypto.uuidV4());
     const scopes = [...AuthStandardClientScopes];
     const claims: LocalSessionClaims = {
       v: 1,
@@ -190,6 +168,7 @@ export const makeT3LocalAuthToken = Effect.fn("makeT3LocalAuthToken")(function* 
             new AuthLocalDatabaseError({
               operation: Predicate.isTagged(error.reason, "ConnectionError") ? "connect" : "query",
               message: error.message,
+              cause: error,
             }),
           ),
       }),
