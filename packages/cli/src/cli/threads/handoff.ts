@@ -23,6 +23,7 @@ import { CliRuntime } from "../../cli/runtime/service.ts";
 import { loadT3CliEnv } from "../../config/env/env.ts";
 import { resolveOutputFormat } from "../format/output.ts";
 import { T3Output } from "../output/service.ts";
+import { writeWarning } from "../output/warning.ts";
 
 export const handoffThreadCommand = Command.make(
   "handoff",
@@ -149,7 +150,12 @@ export const handoffThreadCommand = Command.make(
             stderr: "ignore",
           }),
         );
-        yield* handle.unref.pipe(Effect.ignore);
+        // Without it this command waits for the detached child to exit, but the child still runs.
+        yield* handle.unref.pipe(
+          Effect.catchTag("PlatformError", (error) =>
+            writeWarning(output, `failed to detach from process ${handle.pid}: ${error.message}`),
+          ),
+        );
         if (resolvedFormat === "json") {
           return yield* output.printJson({ threadId, scheduled: true, pid: handle.pid, log });
         }
@@ -159,18 +165,21 @@ export const handoffThreadCommand = Command.make(
       }
 
       const logPath = Option.getOrUndefined(logFile);
+      // Progress only: the handoff goes on whether or not a step could be reported.
       const report = (message: string) =>
         logPath === undefined
           ? resolvedFormat === "json"
             ? Effect.void
-            : output.printInfo(message).pipe(Effect.ignore)
+            : output.printInfo(message).pipe(Effect.catchTag("OutputError", () => Effect.void))
           : DateTime.now.pipe(
               Effect.flatMap((now) =>
                 fileSystem.writeFileString(logPath, `${DateTime.formatIso(now)} ${message}\n`, {
                   flag: "a",
                 }),
               ),
-              Effect.ignore,
+              Effect.catchTag("PlatformError", (error) =>
+                writeWarning(output, `failed to write handoff log ${logPath}: ${error.message}`),
+              ),
             );
 
       const result = yield* application

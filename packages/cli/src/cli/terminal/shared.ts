@@ -99,7 +99,7 @@ function completeAttachSession(
   completion: Deferred.Deferred<AttachSessionResult>,
   result: AttachSessionResult,
 ) {
-  return Deferred.succeed(completion, result).pipe(Effect.ignore);
+  return Deferred.succeed(completion, result).pipe(Effect.asVoid);
 }
 
 function handleSessionInput(input: {
@@ -138,6 +138,7 @@ function mapTerminalIoError(
 ): TerminalCliError {
   return new TerminalCliError({
     message: error.message,
+    cause: error,
     threadId: terminal.threadId,
     terminalId: terminal.terminalId,
   });

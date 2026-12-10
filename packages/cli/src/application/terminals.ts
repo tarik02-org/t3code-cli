@@ -9,7 +9,7 @@ import { findProjectById } from "../domain/index.ts";
 import { resendAfterSocketLoss } from "@tarik02/t3code-client/operations";
 import { currentSession, request, subscribe } from "@tarik02/t3code-client/rpc";
 import { T3Environment } from "../server/environment.ts";
-import { RpcError } from "../server/error.ts";
+import { RpcError, type SubscriptionError } from "../server/error.ts";
 import { T3CodeOrchestration } from "../server/orchestration.ts";
 import {
   T3TerminalApplication,
@@ -54,7 +54,10 @@ export const makeTerminalApplication = Effect.fn("makeTerminalApplication")(func
       subscribe(WS_METHODS.subscribeTerminalMetadata, {}),
     );
 
-  const getTerminalMetadataSnapshot = (): Effect.Effect<ReadonlyArray<TerminalSummary>, RpcError> =>
+  const getTerminalMetadataSnapshot = (): Effect.Effect<
+    ReadonlyArray<TerminalSummary>,
+    RpcError | SubscriptionError<typeof WS_METHODS.subscribeTerminalMetadata>
+  > =>
     Effect.gen(function* () {
       const item = yield* Stream.runHead(
         environment.runStream(

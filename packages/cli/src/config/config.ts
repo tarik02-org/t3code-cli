@@ -98,7 +98,7 @@ export const make = Effect.fn("makeT3Config")(function* () {
   ) {
     yield* validateEnvironmentName(input.name);
     const normalizedUrl = yield* normalizeHttpBaseUrl(input.url).pipe(
-      Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+      Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
     );
     const encrypted = yield* Effect.provide(readEncryptedConfigFile(), services);
     const token = yield* credentialCrypto.encrypt({
@@ -146,7 +146,7 @@ export const make = Effect.fn("makeT3Config")(function* () {
           (error) =>
             new ConfigError({
               message: `failed to decrypt credentials for environment '${name}'`,
-              cause: error.cause,
+              cause: error,
             }),
         ),
         Effect.asVoid,
@@ -234,7 +234,7 @@ export const make = Effect.fn("makeT3Config")(function* () {
           (error) =>
             new ConfigError({
               message: `failed to decrypt credentials for environment '${selectedName}'`,
-              cause: error.cause,
+              cause: error,
             }),
         ),
       );

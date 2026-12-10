@@ -147,7 +147,13 @@ export function makeHandoffThread(sendMessage: SendMessage) {
           ].join("\n"),
           mode: "queue",
           ...(input.author !== undefined ? { author: input.author } : {}),
-        }).pipe(Effect.ignore),
+        }).pipe(
+          // The handoff's own error is the one that fails it; a notice that could not be sent is
+          // only reported.
+          Effect.catch((noticeError) =>
+            step(`failed to tell the thread the handoff failed: ${noticeError.message}`),
+          ),
+        ),
       ),
     );
   });

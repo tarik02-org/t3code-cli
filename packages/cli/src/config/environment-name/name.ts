@@ -23,7 +23,7 @@ export function validateEnvironmentName(name: string) {
 
 export function defaultEnvironmentNameFromUrl(url: string) {
   return normalizeHttpBaseUrl(url).pipe(
-    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error.cause })),
+    Effect.mapError((error) => new ConfigError({ message: error.message, cause: error })),
     Effect.flatMap((normalized) => {
       const hostname = slugifyEnvironmentName(new URL(normalized).hostname.trim());
       return validateEnvironmentName(hostname).pipe(Effect.as(hostname));

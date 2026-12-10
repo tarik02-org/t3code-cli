@@ -4,6 +4,7 @@ export class MessageInputError extends Schema.TaggedError<MessageInputError>()(
   "MessageInputError",
   {
     message: Schema.String,
+    cause: Schema.optionalKey(Schema.instanceOf(Schema.SchemaError)),
   },
 ) {}
 
@@ -116,6 +117,7 @@ export class InvalidSnoozeUntilError extends Schema.TaggedError<InvalidSnoozeUnt
   {
     message: Schema.String,
     value: Schema.String,
+    cause: Schema.instanceOf(Schema.SchemaError),
   },
 ) {}
 

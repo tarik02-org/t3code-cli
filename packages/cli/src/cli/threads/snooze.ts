@@ -80,10 +80,11 @@ export const snoozeThreadCommand = Command.make(
         ).pipe(
           Effect.map(DateTime.formatIso),
           Effect.mapError(
-            () =>
+            (cause) =>
               new InvalidSnoozeUntilError({
                 message: `invalid ISO-8601 snooze time: ${untilValue}`,
                 value: untilValue,
+                cause,
               }),
           ),
         );
