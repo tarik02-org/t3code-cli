@@ -12,16 +12,25 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export class PackError extends Schema.TaggedError<PackError>()("PackError", {
   message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
+  cause: Schema.optional(
+    Schema.Union([
+      Schema.instanceOf(Config.ConfigError),
+      Schema.instanceOf(PlatformError.PlatformError),
+      Schema.instanceOf(PlatformError.BadArgument),
+      Schema.instanceOf(Schema.SchemaError),
+    ]),
+  ),
 }) {}
 
-const packError = (message: string) => (cause: unknown) => new PackError({ message, cause });
+const packError = (message: string) => (cause: NonNullable<PackError["cause"]>) =>
+  new PackError({ message, cause });
 
 const ScanMatches = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ ruleId: Schema.String, file: Schema.String })),
@@ -79,7 +88,9 @@ const annotateUpstream = Effect.fn("annotateUpstream")(function* (packageDir: st
     capture: true,
   }).pipe(
     Effect.flatMap(Schema.decodeEffect(ScanMatches)),
-    Effect.mapError(packError("failed to scan upstream declarations")),
+    Effect.catchTag(["PlatformError", "SchemaError"], (cause) =>
+      Effect.fail(packError("failed to scan upstream declarations")(cause)),
+    ),
   );
   for (const ruleId of ruleIds) {
     const count = matches.filter((match) => match.ruleId === ruleId).length;
@@ -96,7 +107,14 @@ const annotateUpstream = Effect.fn("annotateUpstream")(function* (packageDir: st
     );
   }
   yield* run(astGrepBin, [...astGrep, "--update-all"], { cwd: root }).pipe(
-    Effect.onError(() => restoreUpstream(originals).pipe(Effect.ignore)),
+    // The failed update is what fails the build; a restore that fails too is logged with it.
+    Effect.onError(() =>
+      restoreUpstream(originals).pipe(
+        Effect.catchTag("PackError", (error) =>
+          Effect.logError("failed to restore upstream sources", error),
+        ),
+      ),
+    ),
   );
   return originals;
 });
@@ -141,6 +159,7 @@ const pack = Effect.gen(function* () {
           }),
         ),
       ),
+    // A release cannot fail; sources left patched must stop the build loudly, as a defect.
     (originals) => restoreUpstream(originals).pipe(Effect.orDie),
   );
 });

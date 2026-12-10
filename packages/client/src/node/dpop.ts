@@ -4,6 +4,7 @@
 
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import { DpopPublicJwk } from "@t3tools/shared/dpopCommon";
+import * as CryptoError from "effect/crypto/CryptoError";
 import * as Digest from "effect/crypto/Digest";
 import * as KeyFormat from "effect/crypto/KeyFormat";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -14,7 +15,10 @@ import * as Schema from "effect/Schema";
 
 export class DpopKeyError extends Schema.TaggedError<DpopKeyError>()("DpopKeyError", {
   message: Schema.String,
-  cause: Schema.Defect(),
+  cause: Schema.Union([
+    Schema.instanceOf(CryptoError.CryptoError),
+    Schema.instanceOf(Schema.SchemaError),
+  ]),
 }) {}
 
 /** The WebCrypto services client-runtime signs, hashes and draws random ids with. */
