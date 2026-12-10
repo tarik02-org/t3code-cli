@@ -159,11 +159,16 @@ export const make = Effect.gen(function* () {
           Effect.annotateLogs({ environmentId: row.environmentId }),
         ),
       ),
+      // Every failure ends this attempt alike: `list` reports it and the next attempt retries.
       Effect.catch((error) =>
         Effect.gen(function* () {
           lastFailures.set(row.environmentId, error.message);
           yield* Effect.logWarning("Environment client session stream failed").pipe(
-            Effect.annotateLogs({ environmentId: row.environmentId, reason: error.message }),
+            Effect.annotateLogs({
+              environmentId: row.environmentId,
+              error: error["_tag"],
+              reason: error.message,
+            }),
           );
         }),
       ),

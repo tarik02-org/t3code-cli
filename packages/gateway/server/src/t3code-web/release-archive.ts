@@ -88,6 +88,7 @@ export const makeReleaseArchiveInstaller = Effect.gen(function* () {
       yield* fs.rename(temporary, target);
     });
 
+    // Best effort: the next install clears a leftover temporary directory before it starts.
     yield* install.pipe(
       Effect.ensuring(fs.remove(temporary, { recursive: true, force: true }).pipe(Effect.ignore)),
     );
