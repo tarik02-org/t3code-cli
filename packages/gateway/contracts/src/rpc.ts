@@ -129,6 +129,7 @@ export class GarbageCollectT3CodeWebVersions extends Rpc.make("gateway.t3codeWeb
 
 export class GetCurrentUser extends Rpc.make("gateway.auth.me", {
   success: Schema.NullOr(CurrentUser),
+  error: AuthFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
 export class ChangePassword extends Rpc.make("gateway.auth.changePassword", {
@@ -138,6 +139,7 @@ export class ChangePassword extends Rpc.make("gateway.auth.changePassword", {
 
 export class GetGatewayStatus extends Rpc.make("gateway.status", {
   success: GatewayStatus,
+  error: T3CodeWebFailure,
 }).middleware(GatewaySessionMiddleware) {}
 
 export class ListEnvironments extends Rpc.make("gateway.environments.list", {

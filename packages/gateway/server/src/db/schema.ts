@@ -143,3 +143,34 @@ export const environmentPeerLinkStates = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.sourceEnvironmentId, table.targetEnvironmentId] })],
 );
+
+/** A thread the companion watches for another: its follower is told when its turn ends. */
+export const companionFollows = sqliteTable(
+  "companion_follows",
+  {
+    followerEnvironmentId: text("follower_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    followerThreadId: text("follower_thread_id").notNull(),
+    targetEnvironmentId: text("target_environment_id")
+      .notNull()
+      .references(() => environments.environmentId, { onDelete: "cascade" }),
+    targetThreadId: text("target_thread_id").notNull(),
+    /** The relay access the follow was made with; the follower is woken at it. */
+    access: text("access").$type<McpAccess>().notNull(),
+    followedAt: text("followed_at").notNull(),
+    /** The last run and request the follower was told about, so each is told once. */
+    lastRunId: text("last_run_id"),
+    lastRequestId: text("last_request_id"),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.followerEnvironmentId,
+        table.followerThreadId,
+        table.targetEnvironmentId,
+        table.targetThreadId,
+      ],
+    }),
+  ],
+);

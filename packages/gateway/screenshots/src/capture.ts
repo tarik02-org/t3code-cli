@@ -222,6 +222,7 @@ export const captureScreenshots = Effect.fn("screenshots.capture")(function* ({
   }
 
   const page = yield* context.newPage;
+  // Best effort: the browser closes its pages with it.
   yield* Effect.addFinalizer(() => page.close.pipe(Effect.ignore));
 
   yield* page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });

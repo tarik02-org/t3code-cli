@@ -83,6 +83,21 @@ T3 Code enforces the access level itself: the gateway signs in to each environme
 level in use and relays every call with the matching credential. Environments need a T3 Code build
 with MCP OAuth for outside agents (pingdotgg/t3code#16336).
 
+### Following threads
+
+Threads coordinate across environments through three relay tools. `gateway_follow_thread` makes
+one thread follow another; both are named by environment slug and thread id, and both
+environments must be ones the connection reaches. Each time the followed thread's turn ends, or it
+waits on a question or an approval, the follower gets a notice from `gateway_yield` with the
+turn's answer or the open request. A follower that is not inside `gateway_yield` is woken with one
+queued `t3_thread_send` message, sent at the connection's access level, so that level must allow
+sending messages. `gateway_unfollow_thread` ends a follow; archiving either thread or removing its
+environment ends it too.
+
+The gateway keeps a shell stream open, with its admin token, to each environment a follow has a
+thread on. Follows are stored in the gateway database, so a turn that ends while the gateway is
+down is reported after it starts again.
+
 OAuth URLs come from the request, so the proxy in front of the gateway must pass `Host` (or
 `X-Forwarded-Host`) and `X-Forwarded-Proto`. Behind a proxy that reports the wrong scheme (for
 example a TLS-terminating CDN in front of a plain-HTTP hop), set `T3_GATEWAY_PUBLIC_URL` to the

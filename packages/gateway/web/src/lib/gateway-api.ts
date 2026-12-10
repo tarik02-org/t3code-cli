@@ -13,7 +13,6 @@ import type {
   GatewayStatus,
   InstallT3CodeWebReleaseRequest,
   LoginRequest,
-  LoginResponse,
   McpAuthorizationDecision,
   McpAuthorizationDetails,
   McpAuthorizationRedirect,
@@ -32,6 +31,9 @@ import type {
   UpdateEnvironmentRequest,
   ValidateEnvironmentResponse,
 } from "@t3code-gateway/contracts/schemas";
+import { LoginResponse } from "@t3code-gateway/contracts/schemas";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { runGatewayRpc } from "./gateway-rpc.ts";
 
@@ -39,17 +41,19 @@ const jsonHeaders = {
   "content-type": "application/json",
 } as const;
 
-async function readJson<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error ?? `Request failed with status ${response.status}`);
-  }
+const decodeErrorResponse = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ error: Schema.String })),
+);
+const decodeLoginResponse = Schema.decodeUnknownSync(Schema.fromJsonString(LoginResponse));
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
+/** The gateway names the failure in its JSON body; a proxy's own error page does not. */
+async function requestFailure(response: Response) {
+  return new Error(
+    Option.match(decodeErrorResponse(await response.text()), {
+      onNone: () => `Request failed with status ${response.status}`,
+      onSome: (body) => body.error,
+    }),
+  );
 }
 
 export async function login(payload: LoginRequest): Promise<LoginResponse> {
@@ -60,7 +64,10 @@ export async function login(payload: LoginRequest): Promise<LoginResponse> {
     body: JSON.stringify(payload),
   });
 
-  return readJson<LoginResponse>(response);
+  if (!response.ok) {
+    throw await requestFailure(response);
+  }
+  return decodeLoginResponse(await response.text());
 }
 
 export async function logout(): Promise<void> {
@@ -69,7 +76,9 @@ export async function logout(): Promise<void> {
     credentials: "include",
   });
 
-  await readJson<void>(response);
+  if (!response.ok) {
+    throw await requestFailure(response);
+  }
 }
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {

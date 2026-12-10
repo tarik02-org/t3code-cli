@@ -15,7 +15,6 @@ export {
   AuthLocalDatabaseError,
   AuthLocalError,
   AuthLocalSecretError,
-  AuthLocalSigningError,
   AuthPairingUrlError,
   AuthTransportError,
 } from "./error.ts";

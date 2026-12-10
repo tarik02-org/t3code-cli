@@ -5,6 +5,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { AuthService } from "../auth/service.ts";
 import { GatewayRuntimeConfig } from "../config.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import { readSessionToken } from "./cookies.ts";
 import { MCP_PATH } from "./mcp-routes.ts";
 
@@ -106,7 +107,7 @@ export const sessionGuard = <E, R>(
   >,
 ): Effect.Effect<
   HttpServerResponse.HttpServerResponse,
-  E,
+  E | DatabaseError,
   HttpServerRequest.HttpServerRequest | AuthService | GatewayRuntimeConfig | R
 > =>
   Effect.gen(function* () {
@@ -120,7 +121,7 @@ export const sessionGuard = <E, R>(
     }
 
     const auth = yield* AuthService;
-    const user = yield* auth.currentUser(readSessionToken(request.cookies)).pipe(Effect.orDie);
+    const user = yield* auth.currentUser(readSessionToken(request.cookies));
     if (user !== null) {
       return yield* handler;
     }

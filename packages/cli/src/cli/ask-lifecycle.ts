@@ -14,6 +14,7 @@ import { isRunTerminal, runForUserMessage, threadLastError } from "../domain/ind
 import { AskThreadArchivedError, AskThreadPendingRequestError } from "./error.ts";
 import { isInteractiveHumanTerminal } from "./format/output.ts";
 import { T3Output } from "./output/service.ts";
+import { writeWarning } from "./output/warning.ts";
 import { makeWaitEventNdjsonPrinter } from "./wait-events.ts";
 import { CliRuntime } from "./runtime/service.ts";
 
@@ -211,9 +212,7 @@ export function finalizeArchive(
             error: error.message,
           } satisfies AskArchiveResult;
           state.archiveResult = result;
-          yield* output
-            .writeStderr(`warning: failed to archive thread ${threadId}: ${error.message}\n`)
-            .pipe(Effect.ignore);
+          yield* writeWarning(output, `failed to archive thread ${threadId}: ${error.message}`);
           return result;
         }),
       onSuccess: (dispatch) => {
@@ -243,9 +242,7 @@ export function cleanupInterruptedAsk(
       yield* application.interruptThreadRun(threadId, state.askRunId).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
-            output
-              .writeStderr(`warning: failed to interrupt thread ${threadId}: ${error.message}\n`)
-              .pipe(Effect.ignore),
+            writeWarning(output, `failed to interrupt thread ${threadId}: ${error.message}`),
           onSuccess: () => Effect.void,
         }),
       );

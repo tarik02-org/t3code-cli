@@ -9,9 +9,9 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 
-import { SecretEncryption } from "../crypto/secret-encryption.ts";
+import { SecretEncryption, type SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import { EnvironmentRepository, type EnvironmentRow } from "../db/environment-repository.ts";
-import { DatabaseError } from "../db/errors.ts";
+import type { DatabaseError } from "../db/errors.ts";
 import {
   ADMIN_TOKEN_ROTATION_WINDOW_MS,
   ADMIN_TOKEN_SCOPES,
@@ -121,7 +121,7 @@ export class AdminTokenRotation extends Context.Service<
   {
     readonly ensureFresh: (
       environmentId: string,
-    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError | SecretEncryptionError>;
     readonly sweep: Effect.Effect<void>;
   }
 >()("@t3code-gateway/server/environments/admin-token-rotation/AdminTokenRotation") {}
@@ -151,14 +151,7 @@ export const makeAdminTokenRotation = Effect.fn("makeAdminTokenRotation")(functi
       return yield* new EnvironmentFailure({ message: "Environment not found", status: 404 });
     }
 
-    const token = yield* secrets.decrypt(row.adminTokenEncrypted).pipe(
-      Effect.catchTags({
-        SecretEncryptionError: (error) =>
-          Effect.fail(
-            new DatabaseError({ operation: "environment", reason: "unknown", cause: error }),
-          ),
-      }),
-    );
+    const token = yield* secrets.decrypt(row.adminTokenEncrypted);
     if (token.length === 0) {
       const attemptedAt = DateTime.formatIso(yield* DateTime.now);
       const failure = new EnvironmentFailure({
@@ -282,14 +275,7 @@ export const makeAdminTokenRotation = Effect.fn("makeAdminTokenRotation")(functi
         replacement.accessToken,
       ).pipe(Effect.flatMap(adminSessionWithRequiredScopes));
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const replacementEncrypted = yield* secrets.encrypt(replacement.accessToken).pipe(
-        Effect.catchTags({
-          SecretEncryptionError: (error) =>
-            Effect.fail(
-              new DatabaseError({ operation: "environment", reason: "unknown", cause: error }),
-            ),
-        }),
-      );
+      const replacementEncrypted = yield* secrets.encrypt(replacement.accessToken);
       const replaced = yield* environmentRepository.replaceEnvironmentAdminToken(
         row.environmentId,
         {
@@ -318,14 +304,7 @@ export const makeAdminTokenRotation = Effect.fn("makeAdminTokenRotation")(functi
         if (current === undefined) {
           return yield* new EnvironmentFailure({ message: "Environment not found", status: 404 });
         }
-        return yield* secrets.decrypt(current.adminTokenEncrypted).pipe(
-          Effect.catchTags({
-            SecretEncryptionError: (error) =>
-              Effect.fail(
-                new DatabaseError({ operation: "environment", reason: "unknown", cause: error }),
-              ),
-          }),
-        );
+        return yield* secrets.decrypt(current.adminTokenEncrypted);
       }
 
       yield* Effect.logInfo("Rotated environment admin bearer token").pipe(
@@ -387,6 +366,10 @@ export const makeAdminTokenRotation = Effect.fn("makeAdminTokenRotation")(functi
             Effect.catchTags({
               DatabaseError: (error) =>
                 Effect.logError("Environment admin token sweep failed").pipe(
+                  Effect.annotateLogs({ environmentId: row.environmentId, reason: error.message }),
+                ),
+              SecretEncryptionError: (error) =>
+                Effect.logError("Could not read environment admin token").pipe(
                   Effect.annotateLogs({ environmentId: row.environmentId, reason: error.message }),
                 ),
               EnvironmentFailure: (error) =>

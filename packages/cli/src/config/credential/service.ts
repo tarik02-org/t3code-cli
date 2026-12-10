@@ -100,15 +100,7 @@ export const make = Effect.fn("makeT3CredentialCrypto")(function* () {
     if (existing !== undefined) {
       return existing;
     }
-    const generated = yield* cryptoService.randomBytes(masterKeyByteLength).pipe(
-      Effect.mapError(
-        (error) =>
-          new ConfigError({
-            message: "failed to generate secure random bytes",
-            cause: error,
-          }),
-      ),
-    );
+    const generated = yield* cryptoService.randomBytes(masterKeyByteLength);
     yield* writeMasterKey(generated);
     return generated;
   });
@@ -116,15 +108,7 @@ export const make = Effect.fn("makeT3CredentialCrypto")(function* () {
   const encrypt: (input: CredentialEncryptInput) => Effect.Effect<EncryptedToken, ConfigError> =
     Effect.fn("encrypt")(function* (input) {
       const masterKey = yield* getMasterKey();
-      const nonce = yield* cryptoService.randomBytes(credentialCipherNonceByteLength).pipe(
-        Effect.mapError(
-          (error) =>
-            new ConfigError({
-              message: "failed to generate secure random bytes",
-              cause: error,
-            }),
-        ),
-      );
+      const nonce = yield* cryptoService.randomBytes(credentialCipherNonceByteLength);
       const encrypted = yield* cipher
         .encrypt({
           key: masterKey,

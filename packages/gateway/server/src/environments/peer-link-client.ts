@@ -19,6 +19,7 @@ import * as NodeHost from "@tarik02/t3code-client/node";
 import { RpcPermissionGuard, requestGuarded } from "@tarik02/t3code-client/rpc";
 
 import type { EnvironmentRow } from "../db/environment-repository.ts";
+import type { SecretEncryptionError } from "../crypto/secret-encryption.ts";
 import type { DatabaseError } from "../db/errors.ts";
 import { AdminTokenRotation } from "./admin-token-rotation.ts";
 import { createPairingCredential } from "./t3code-client.ts";
@@ -77,14 +78,14 @@ export class PeerLinkClient extends Context.Service<
       source: EnvironmentRow,
     ) => Effect.Effect<
       PeerLinkSession,
-      EnvironmentFailure | DatabaseError | PeerLinkConnectError,
+      EnvironmentFailure | DatabaseError | SecretEncryptionError | PeerLinkConnectError,
       Scope.Scope
     >;
     /** A one-time code another environment links `target` with, at `access`. */
     readonly createLinkPairingCode: (
       target: EnvironmentRow,
       input: { readonly label: string; readonly access: McpAccess },
-    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError>;
+    ) => Effect.Effect<string, EnvironmentFailure | DatabaseError | SecretEncryptionError>;
   }
 >()("@t3code-gateway/server/environments/peer-link-client/PeerLinkClient") {}
 
