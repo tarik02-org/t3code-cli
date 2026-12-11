@@ -1,6 +1,6 @@
 {
   "name": "@tarik02/t3code-client",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "T3 Code's client runtime for Node: its connection, RPC, operations and state modules, and the Node host they run on",
   "keywords": [
     "client",
