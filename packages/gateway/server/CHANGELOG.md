@@ -1,5 +1,31 @@
 # @t3code-gateway/server
 
+## 0.9.0
+
+### Minor Changes
+
+- 862e494: Add companion webhooks (`gateway_webhook_create`, `gateway_webhook_list`, `gateway_webhook_delete`) and public `POST /hooks/:id/:token` ingest that delivers untrusted external events through the per-thread inbox (supporting HMAC-SHA256, bearer, and short-lived one-shot verification, coalescing, debounce batching, settled-thread policies, and retention expiry summaries), plus `wake: "queue" | "steer"` on both webhooks and `gateway_follow_thread`.
+- 53f482e: The MCP relay lets agent threads follow each other across environments: `gateway_follow_thread` follows a thread on any environment the connection reaches, `gateway_yield` returns a notice each time its turn ends or it asks something, and a follower outside `gateway_yield` is woken with one queued message. `gateway_unfollow_thread` ends a follow. Follows survive a restart.
+- 220755c: link managed environments to each other: pick an access for a pair on the **Links** page and the gateway links it to the other at its public URL, with a pairing code it mints there, at the access chosen. The gateway links again before a link expires, after the other environment's slug changes, or when it expires; unlinks when the pair is turned off or the other environment removed; and retries environments that are down every 15 minutes.
+- 12ed9e4: Move to Node 26 (26.13.1, as T3 Code itself): `t3cli` now asks for Node 26 or later, and the gateway image runs on `node:26.13.1-alpine3.24`.
+- b8aa1b6: T3 Code web keeps environments added through the gateway: adding one opens T3 Code's own pairing page, so T3 Code holds a DPoP session it renews instead of a bearer token that expires. Environment routes now pass the public host to the environment, which DPoP needs. The Web column shows whether an install renews or expires; click "Expires" to pair it again.
+
+### Patch Changes
+
+- 43e4d49: follow each environment's client sessions through T3 Code's client runtime
+- 4226293: Route companion notices through a durable per-thread SQLite inbox so notices persist across restarts and offline environments before `gateway_yield` drains them.
+- a7675cd: update Effect to 4.2.0, the bundled t3cli to the latest T3 Code main, and the web app's TanStack and Vite React plugin
+- 93b5842: Replace Drizzle ORM with Effect SQL (`effect/sql` and `@effect/sql-sqlite-node`) for gateway persistence and bundled TypeScript migrations. This version does not open a database created by drizzle-based versions; existing installs need a manual migration.
+- 54e4401: Allow new or coalesced pending companion inbox notices to wake a recipient thread again once a previous wake's turn completes (or after a 2-minute in-flight grace window), so a single undrained `woken` notice can no longer block all subsequent wakes indefinitely.
+- 37021c5: The gateway migrates its database before any service reads it, so it starts on a database from an earlier version instead of failing on the missing `companion_follows` table.
+- b8fa9cf: Add Standard Webhooks v1 (`verify: "standard-webhooks"`) support to companion webhooks, generating `whsec_<base64>` secrets and verifying `webhook-id`, `webhook-timestamp` (5-minute replay tolerance), and space-delimited `v1,<base64>` `webhook-signature` headers.
+- 4b1fa93: errors keep what failed: a secret that cannot be decrypted or a crypto failure reports itself instead of passing as a database error, a malformed request body to the REST API answers 400 instead of 500, a failed login hash answers 500 instead of 401, and failures the gateway recovers from (rejected relay tokens it cannot drop, T3 Code Web storage and GitHub errors) are logged with their cause
+- e0e5df4: Require explicit `all: true` on `gateway_unfollow_thread` to unfollow every thread (instead of wiping all follows when `threadId` is omitted) and reject unknown properties (`onExcessProperty: "error"` / `additionalProperties: false`) across all companion MCP tools.
+- Updated dependencies [9e34379]
+- Updated dependencies [405a34e]
+  - @tarik02/t3code-client@0.1.0
+  - @t3code-gateway/contracts@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

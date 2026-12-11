@@ -1,5 +1,21 @@
 # t3code-cli
 
+## 0.20.0
+
+### Minor Changes
+
+- 9e34379: `t3code-cli` is a command only now: its library entry points (`t3code-cli/connection`, `/rpc`, `/orchestration`, `/auth`, `/shared/*`, `/client-runtime/*` and the rest) are gone. The T3 Code client they exposed lives on as [`@tarik02/t3code-client`](https://www.npmjs.com/package/@tarik02/t3code-client).
+- 12ed9e4: Move to Node 26 (26.13.1, as T3 Code itself): `t3cli` now asks for Node 26 or later, and the gateway image runs on `node:26.13.1-alpine3.24`.
+- 12ed9e4: Releases also ship `t3cli` as a single executable with Node built in, for Linux (x64, arm64), macOS (arm64) and Windows (x64), installable with `mise use 'github:tarik02-org/t3code-tools[version_prefix=t3code-cli@]'`.
+- 2f07636: add `t3cli thread disconnect [--continue]`: drops the thread's agent session like T3 Code's "Disconnect agent session", so its next turn starts a fresh agent process with reloaded MCP servers and tools; `--continue` sends T3 Code's Resume message so the thread goes on by itself, also when it disconnects itself
+
+### Patch Changes
+
+- 43e4d49: connect through T3 Code's client runtime; no user-visible change
+- 405a34e: errors keep their types: `NodeHostDpop.DpopKeyError`'s `cause` is the `CryptoError` or `SchemaError` that made the key fail instead of `unknown`; t3cli warns on stderr when it cannot detach from a background `thread handoff` or `thread callback` process or cannot write the handoff log, instead of ignoring it
+- 13a69b2: update to the latest T3 Code main and Effect 4.1.6, and bump dependencies (marked 18, marked-terminal 8, string-width 9, undici, keyring), so t3cli works against current servers
+- a7675cd: update to the latest T3 Code main and Effect 4.2.0, so t3cli works against current servers
+
 ## 0.19.0
 
 ### Minor Changes

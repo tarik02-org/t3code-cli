@@ -1,5 +1,15 @@
 # @t3code-gateway/web
 
+## 0.9.0
+
+### Minor Changes
+
+- 14c2c2a: the admin UI takes T3 Code's dark theme and UI primitives (buttons, inputs, dialogs, popovers, tooltips, toasts, switches, badges, toggle groups), so the gateway looks like T3 Code
+
+### Patch Changes
+
+- @t3code-gateway/contracts@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
